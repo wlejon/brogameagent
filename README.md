@@ -14,7 +14,7 @@ optional.
 
 brogameagent is one of the engine libraries of the
 [bro ecosystem](https://github.com/wlejon/bro/blob/main/docs/ecosystem.md):
-[bro](https://github.com/wlejon/bro) links it under `BRO_WITH_GAMEAI` and
+[bro](https://github.com/wlejon/bro) links it and
 exposes it to apps as `bro.ai.game` through the JavaScript binding in
 `src/api/` (`brogameagent_api`), which needs
 [bronze](https://github.com/wlejon/bronze) and [brass](https://github.com/wlejon/brass).
