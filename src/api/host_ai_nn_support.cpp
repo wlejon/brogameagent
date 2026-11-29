@@ -18,26 +18,7 @@ namespace brogameagent::api {
 // ---------------------------------------------------------------------------
 
 bool isGpuTensorValue(Value v) {
-    if (!ev::isObject(v) || ev::isTypedArray(v)) return false;
-    if (!ev::handleData(v)) return false;
-    // Rooted before anything below allocates.
-    ev::Persistent subject(v);
-
-    ev::GlobalValue proto = ev::nativeClassPrototype("__bro_native.tensor.GpuTensor");
-    if (!proto.found || !ev::isObject(proto.value)) return false;
-    ev::Persistent protoSlot(proto.value);
-
-    ev::GlobalValue objectG = ev::globalValue("Object");
-    if (!objectG.found || !ev::isObject(objectG.value)) return false;
-    ev::Persistent objectSlot(objectG.value);
-
-    ev::Persistent getProto(ev::getProperty(objectSlot.get(), "getPrototypeOf"));
-    if (!ev::isFunction(getProto.get())) return false;
-
-    Value arg = subject.get();
-    ev::CallResult r = ev::call(getProto.get(), objectSlot.get(), std::span<const Value>(&arg, 1));
-    if (r.thrown) return false;
-    return r.value == protoSlot.get();
+    return brotensor::api::getTensorFromHandle(v) != nullptr;
 }
 
 TensorArg tensorArg(Value v) {
@@ -58,10 +39,7 @@ TensorArg tensorArg(Value v) {
         return out;
     }
 
-    // isGpuTensorValue allocates; the handle is re-read from a root after it.
-    ev::Persistent root(v);
-    if (!isGpuTensorValue(root.get())) return out;
-    out.ptr = brotensor::api::getTensorFromHandle(root.get());
+    out.ptr = brotensor::api::getTensorFromHandle(v);
     return out;
 }
 
