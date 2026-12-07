@@ -18,8 +18,8 @@ and a **neural layer** on [brotensor](https://github.com/wlejon/brotensor).
 
 | Subsystem | Key components |
 |---|---|
-| **Movement** | `NavGrid` (2D A\* + LOS), `NavMesh` (Recast 3D static/dynamic), `steering`, `AvoidanceSim` (2D ORCA), `perception` |
-| **Planners** | `Mcts`, `DecoupledMcts`, `TeamMcts`, `TacticMcts` / `LayeredPlanner`, `OptionMcts`, `Commander`, `InfoSetMcts`, `GenericMcts` |
+| **Movement** | `NavGrid` (2D A\* + LOS + `flowField`), `HexNav` (weighted odd-r hex A\*/Dijkstra), `NavMesh` (Recast 3D static/dynamic), `steering`, `AvoidanceSim` (2D ORCA), `perception` |
+| **Planners** | `Mcts`, `DecoupledMcts`, `TeamMcts`, `TacticMcts` / `LayeredPlanner`, `OptionMcts`, `Commander`, `InfoSetMcts`, `GenericMcts`, `tot_reasoning` (Tree-of-Thought MCTS) |
 | **Circuits** | Autograd-free `Linear`, `GRU`, `TransformerEncoder`, `SetTransformer`, `DeepSetsEncoder`, `SingleHeroNet*`, `PolicyValueNet` |
 | **Learning** | `ExItTrainer`, `GenericTrainer`, lock-free `WeightsHandle`, batched `InferenceServer`, Gumbel policy improvement |
 | **Substrates** | Deterministic MOBA combat `World` (snapshot/restore, `.bgar` replays) and domain-neutral `grid/` harness |

@@ -4,7 +4,8 @@ Self-contained demonstrations of the library, ordered by increasing
 complexity. Each file is a single `.cpp` with a `main()` that prints a
 short summary of what it did. Build with the top-level CMake
 (`BROGAMEAGENT_EXAMPLES=ON` by default); executables land in
-`build/examples/Release/`.
+`build/examples/example_<NN>_*` (single-config Ninja/Make) or
+`build/examples/Release/example_<NN>_*.exe` (multi-config MSVC).
 
 | # | File | Demonstrates |
 |---|---|---|

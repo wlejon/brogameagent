@@ -8,7 +8,11 @@ and test suites.
 
 ### Movement
 
-- `NavGrid`: 2D A\* with path smoothing and grid LOS checks.
+- `NavGrid`: 2D A\* with path smoothing, grid LOS checks, and `NavGrid::flowField`
+  (weighted Dijkstra integration/flow fields over stored or override cell costs).
+- `HexNav` (`hex_nav.h`): weighted A\* / Dijkstra and distance/flow fields over
+  pointy-top odd-r hex grids using embedder-authored step-cost and clearance
+  tables, with exact deterministic tie-break ordering.
 - `NavMesh`: Recast-baked polygon navmesh supporting slopes, bridges,
   multi-level interiors, off-mesh links, and runtime dynamic obstacles.
 - `steering`: `seek`, `arrive`, `flee`, `pursue`, `evade`, `followPath`.
@@ -27,6 +31,8 @@ and test suites.
 - Partial-observability `InfoSetMcts` (with `Belief` / `Observability`)
 - `root_parallel_search`
 - Domain-agnostic `GenericMcts<State, Action>`
+- Tree-of-Thought MCTS reasoning (`tot_reasoning.h`: `makeTotEnv`,
+  `searchTreeOfThoughts`)
 
 ### Neural Circuits
 
@@ -63,10 +69,9 @@ Eager, autograd-free layers with hand-coded backward passes:
 
 ## Build and Dependencies
 
-A plain clone is all it takes. Every dependency — `bromath`, `brotensor`, and
-`bronze` with `brass` — is pinned to a commit in `CMakeLists.txt`
-(`bro_dependency()`, `cmake/bro_deps.cmake`) and resolves in the ecosystem
-order:
+A plain clone is all it takes. Every sibling dependency — `bromath`,
+`brotensor`, and `bronze` with `brass` — is declared via `bro_dependency()`
+(`cmake/bro_deps.cmake`) and resolves in the ecosystem order:
 
 1. An existing target wins (`bro` adds them first).
 2. A working tree beside this one (`../bromath`, `../brotensor`, `../bronze`,
@@ -87,7 +92,8 @@ compiled against the same `bronze` as the program that loads it. Pass
 | `BROGAMEAGENT_WITH_VULKAN` | `OFF` | Vulkan dispatch through brotensor, beside either of the above. The AMD GPU path. |
 | `BROGAMEAGENT_WITH_NAVMESH` | `ON` standalone, `OFF` as a subdirectory | Polygon `NavMesh` via `recastnavigation`. |
 | `BROGAMEAGENT_ENABLE_API` | `ON` | Build `brogameagent_api` (`bro.ai.game`) via `bronze` and `brass`. |
-| `BROGAMEAGENT_TOOLS` / `_EXAMPLES` / `_TESTS` | top-level | CLI tools, examples, test binaries. |
+| `BROGAMEAGENT_INSTALL` | top-level | Generate CMake install and package-config export targets. |
+| `BROGAMEAGENT_TOOLS` / `_EXAMPLES` / `_TESTS` | top-level (`_TESTS` `ON`) | CLI tools, examples, test binaries. |
 
 ### Optional Recast NavMesh
 
@@ -240,19 +246,31 @@ include the headers directly so schema changes fail at compile time:
   side-effect freedom, time budget, `advance_root` reuse), and recorder/reader
   round-trip.
 - Core-only suites (build with `BROGAMEAGENT_WITH_NN=OFF`):
-  `brogameagent_avoidance_test` (ORCA solver + `World` integration: crossing
-  crowds, priorities, layers, elevation, obstacles, determinism) and
-  `brogameagent_nav_mesh_test` (bake, slopes, stacked levels, off-mesh links,
-  queries, save/load, dynamic obstacles; gated on `BROGAMEAGENT_WITH_NAVMESH`).
-- NN-side suites: `nn_check` (finite-difference gradient checks against every
-  circuit's analytic backward, non-zero exit on failure),
-  `brogameagent_transformer_test`, `brogameagent_adam_test`, and
-  `brogameagent_single_hero_net_tx_test`.
+  - `brogameagent_avoidance_test`: ORCA solver + `World` integration (crossing
+    crowds, priorities, layers, elevation, obstacles, determinism).
+  - `brogameagent_hex_nav_test`: weighted hex-grid A\*/Dijkstra, clearance,
+    fields, and components against a linear-scan reference.
+  - `brogameagent_nav_grid_field_test`: `NavGrid::flowField` and stored cell
+    costs.
+  - `brogameagent_replay_reader_test`: `.bgar` and generic grid replay readers
+    against corrupt counts and offsets.
+  - `brogameagent_simulation_test`: `Simulation` `addPolicy` / `removePolicy`
+    reentrancy during `step()`.
+  - `test_tot_reasoning`: Tree-of-Thought MCTS reasoning (`tot_reasoning.h`).
+  - `brogameagent_nav_mesh_test`: bake, slopes, stacked levels, off-mesh links,
+    queries, save/load, dynamic obstacles (gated on `BROGAMEAGENT_WITH_NAVMESH`).
+- NN-side suites: `brogameagent_test` (`test_main.cpp` + subsystem TUs),
+  `nn_check` (finite-difference gradient checks against every circuit's analytic
+  backward, non-zero exit on failure), `brogameagent_transformer_test`,
+  `brogameagent_adam_test`, and `brogameagent_single_hero_net_tx_test`.
 - GPU & API suites: `tests/gpu/` exercises per-layer host↔device migration and
   the batched inference / MCTS server paths (op-level CPU↔GPU parity is tested
-  in `brotensor`). `brogameagent_test_api` exercises the JavaScript binding.
+  in `brotensor`). `brogameagent_test_api`, `brogameagent_test_api_restored`,
+  `brogameagent_test_api_cycles`, and `brogameagent_test_api_gate` (plus their
+  `_gcstress` variants under `BRONZE_GC_STRESS=1;BRONZE_GC_POISON=1`) exercise
+  the JavaScript binding.
 
 CI builds and tests the default CPU configuration on a plain clone across Linux
-(GCC and Clang), Windows (MSVC), and macOS (arm64) against pinned dependencies,
-reporting coverage of `include/brogameagent/` and `src/` in each run's summary.
-GPU paths are tested on hardware.
+(GCC and Clang), Windows (MSVC), and macOS (arm64), reporting coverage of
+`include/brogameagent/` and `src/` in each run's summary. GPU paths are tested
+on hardware.
