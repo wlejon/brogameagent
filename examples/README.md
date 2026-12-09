@@ -22,8 +22,8 @@ short summary of what it did. Build with the top-level CMake
 | 11 | `11_root_parallel.cpp` | `root_parallel_search`: N `std::thread`s over independent `World` copies, merged root. |
 | 12 | `12_record_and_read.cpp` | `Recorder` writes `.bgar`; `ReplayReader` reads header/roster/frames and queries a trajectory. |
 | 13 | `13_capabilities_demo.cpp` | `Capability` / `CapabilitySet` / `Policy`: a tower, minions and a hero driven by `ScriptedMinionPolicy` and the built-in capability factories. |
-| 14 | `14_fog_of_war.cpp` | `Observability` filtering, `Belief` tracking, and `InfoSetMcts` planning under partial observability. |
-| 15 | `15_grid_corridor.cpp` | The `grid/` harness: `GenericMcts` over a `PolicyValueNet` (prior + value via `WeightsHandle`), trained by `grid::Harness` with `bc_ingest` warm-start, on a tile-grid substrate independent of the combat sim. |
+| 14 | `14_fog_of_war.cpp` | `obs::observe` / `obs::TeamObservation` filtering, `belief::TeamBelief` tracking, and `InfoSetMcts` planning under partial observability. |
+| 15 | `15_grid_corridor.cpp` | The `grid/` harness: `GenericMcts` over a `PolicyValueNet` (prior + value via `WeightsHandle`), trained by `grid::GridTrainer` with `bc_ingest` warm-start, on a tile-grid substrate independent of the combat sim. |
 
 Recommended reading order matches the numbering. The MCTS-focused files
 (07 onward) assume familiarity with the primitives in 01-06.

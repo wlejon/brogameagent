@@ -20,8 +20,8 @@ and a **neural layer** on [brotensor](https://github.com/wlejon/brotensor).
 |---|---|
 | **Movement** | `NavGrid` (2D A\* + LOS + `flowField`), `HexNav` (weighted odd-r hex A\*/Dijkstra), `NavMesh` (Recast 3D static/dynamic), `steering`, `AvoidanceSim` (2D ORCA), `perception` |
 | **Planners** | `Mcts`, `DecoupledMcts`, `TeamMcts`, `TacticMcts` / `LayeredPlanner`, `OptionMcts`, `Commander`, `InfoSetMcts`, `GenericMcts`, `tot_reasoning` (Tree-of-Thought MCTS) |
-| **Circuits** | Autograd-free `Linear`, `GRU`, `TransformerEncoder`, `SetTransformer`, `DeepSetsEncoder`, `SingleHeroNet*`, `PolicyValueNet` |
-| **Learning** | `ExItTrainer`, `GenericTrainer`, lock-free `WeightsHandle`, batched `InferenceServer`, Gumbel policy improvement |
+| **Circuits** | Autograd-free `Linear`, `GRUCell`, `TransformerEncoder`, `SetTransformerEncoder`, `DeepSetsEncoder`, `SingleHeroNet*`, `PolicyValueNet` |
+| **Learning** | `ExItTrainer`, `GenericExItTrainer`, lock-free `WeightsHandle`, `BatchedInferenceServer`, Gumbel policy improvement |
 | **Substrates** | Deterministic MOBA combat `World` (snapshot/restore, `.bgar` replays) and domain-neutral `grid/` harness |
 
 ## Quick Start
@@ -79,12 +79,12 @@ Key CMake options (vcpkg `recastnavigation` setup and dependency rules live in
 
 | Option | Default | Effect |
 |---|---|---|
-| `BROGAMEAGENT_WITH_NN` | `ON` | Build `nn/` + `learn/`; `OFF` drops `brotensor` completely |
+| `BROGAMEAGENT_WITH_NN` | `ON` | Build `nn/`, `learn/`, and `grid/harness`; `OFF` drops `brotensor` completely |
 | `BROGAMEAGENT_WITH_CUDA` / `_METAL` | `OFF` | GPU dispatch via `brotensor` (mutually exclusive; forces `WITH_NN=ON`) |
 | `BROGAMEAGENT_WITH_VULKAN` | `OFF` | Vulkan/AMD GPU dispatch via `brotensor` (forces `WITH_NN=ON`) |
 | `BROGAMEAGENT_WITH_NAVMESH` | `ON` standalone | 3D `NavMesh` via `recastnavigation` (soft-disables if absent) |
 | `BROGAMEAGENT_ENABLE_API` | `ON` | Build `brogameagent_api` (`bro.ai.game`) via `bronze` + `brass` |
-| `BROGAMEAGENT_TOOLS` / `_EXAMPLES` / `_TESTS` | top-level | CLI tools, examples, and test binaries |
+| `BROGAMEAGENT_TOOLS` / `_EXAMPLES` / `_TESTS` | `ON` (active when top-level) | CLI tools, examples, and test binaries |
 
 CI builds and tests the CPU configuration on Windows (MSVC), Linux (GCC,
 Clang), and macOS (arm64); GPU paths are tested on hardware.
