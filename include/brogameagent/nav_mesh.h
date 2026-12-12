@@ -262,9 +262,24 @@ public:
 
     /// Monotonic counter that bumps every time the walkable surface changes:
     /// after a successful bake()/loadFrom(), and after update() finishes
-    /// applying a batch of obstacle changes. Path followers snapshot this at
-    /// plan time and re-plan when it moves.
+    /// applying a batch of obstacle changes or rebuildTilesInBounds() updates tiles.
+    /// Path followers snapshot this at plan time and re-plan when it moves.
     uint32_t generation() const;
+
+    /// World-space bounds of the baked navmesh (tiled config bounds when baked
+    /// with dynamicObstacles, else the single static tile's header bounds).
+    bool worldBounds(float outMin[3], float outMax[3]) const;
+
+    /// Edge length of one tile in world units (0 when not baked tiled).
+    float tileWorldSize() const;
+
+    /// Incrementally re-rasterize and rebuild only the dtTileCache tiles whose
+    /// XZ footprint overlaps `[bmin, bmax]` (expanded by the Recast border).
+    /// Requires a mesh baked with `dynamicObstacles = true`.
+    /// Returns the number of rebuilt tiles (>= 0), or -1 on error (`lastError()`).
+    int rebuildTilesInBounds(const float bmin[3], const float bmax[3],
+                             const float* vertices, size_t vertexCount,
+                             const uint32_t* indices, size_t indexCount);
 
     // --- Serialization -----------------------------------------------------------
     // Baking is expensive; the baked mesh is cheap to snapshot. The blob is

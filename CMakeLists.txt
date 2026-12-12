@@ -194,7 +194,7 @@ add_library(brogameagent::brogameagent ALIAS brogameagent)
 # Polygon navmesh — the only source that depends on Recast/Detour. The
 # header is Recast-free, so it ships unconditionally; only the impl gates.
 if(BROGAMEAGENT_WITH_NAVMESH)
-    target_sources(brogameagent PRIVATE src/nav_mesh.cpp)
+    target_sources(brogameagent PRIVATE src/nav_mesh.cpp src/nav_mesh_tiled.cpp)
     target_link_libraries(brogameagent PRIVATE
         RecastNavigation::Recast RecastNavigation::Detour
         RecastNavigation::DetourTileCache)

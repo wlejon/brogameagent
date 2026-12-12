@@ -298,6 +298,112 @@ void decorateNavMeshProto(ObjectBuilder& b) {
         uint32_t id = u32At(a, 0, "removeObstacle: id");
         return ev::fromBool(h->mesh->removeObstacle(id));
     });
+
+    b.def("rebuildBounds", 2, [](Value self, std::span<const Value> a) -> Value {
+        auto* h = unwrapNavMesh(self);
+        if (!h || !h->mesh) return ev::throwTypeError("rebuildBounds: invalid NavMesh");
+        if (!h->mesh->supportsObstacles()) {
+            return ev::throwTypeError("rebuildBounds: mesh must be baked with dynamicObstacles: true");
+        }
+        if (a.empty() || !ev::isObject(a[0])) {
+            return ev::throwTypeError("rebuildBounds: expects ({ min, max, fromScene?, positions?, indices? }) or (min, max, opts?)");
+        }
+
+        ev::Persistent optsRoot;
+        bromath::Vec3 vMin{}, vMax{};
+        if (a.size() >= 2 && ev::isObject(a[1])) {
+            vMin = parseVec3(a[0]);
+            vMax = parseVec3(a[1]);
+            if (a.size() >= 3 && ev::isObject(a[2])) optsRoot.set(a[2]);
+        } else {
+            optsRoot.set(a[0]);
+            ev::Persistent minV(ev::getProperty(optsRoot.get(), "min"));
+            ev::Persistent maxV(ev::getProperty(optsRoot.get(), "max"));
+            if (!ev::isObject(minV.get()) || !ev::isObject(maxV.get())) {
+                return ev::throwTypeError("rebuildBounds: options must include 'min' and 'max' vectors");
+            }
+            vMin = parseVec3(minV.get());
+            vMax = parseVec3(maxV.get());
+        }
+
+        const float bmin[3] = {std::min(vMin.x, vMax.x), std::min(vMin.y, vMax.y), std::min(vMin.z, vMax.z)};
+        const float bmax[3] = {std::max(vMin.x, vMax.x), std::max(vMin.y, vMax.y), std::max(vMin.z, vMax.z)};
+
+        std::vector<float> xyz;
+        std::vector<uint32_t> indices;
+
+        if (ev::isObject(optsRoot.get())) {
+            ev::Persistent posV(ev::getProperty(optsRoot.get(), "positions"));
+            if (ev::isUndefined(posV.get()) || ev::isNull(posV.get())) {
+                posV.set(ev::getProperty(optsRoot.get(), "vertices"));
+            }
+            ev::Persistent idxV(ev::getProperty(optsRoot.get(), "indices"));
+            const bool hasPos = !ev::isUndefined(posV.get()) && !ev::isNull(posV.get());
+            const bool hasIdx = !ev::isUndefined(idxV.get()) && !ev::isNull(idxV.get());
+            if (hasPos != hasIdx) {
+                return ev::throwTypeError("rebuildBounds: positions and indices must be passed together");
+            }
+            if (hasPos) {
+                if (!readFloatVector(posV.get(), xyz) || !readU32Vector(idxV.get(), indices) ||
+                    xyz.size() % 3 != 0 || indices.size() % 3 != 0) {
+                    return ev::throwTypeError("rebuildBounds: positions must be flat xyz triples and indices a triangle list");
+                }
+            }
+
+            const auto& hooks = getNavMeshHooks();
+            if (hooks.collectGeometry) {
+                ev::Persistent fromSceneV(ev::getProperty(optsRoot.get(), "fromScene"));
+                ev::Persistent fromNodesV(ev::getProperty(optsRoot.get(), "fromNodes"));
+                const bool wantsScene = (!ev::isUndefined(fromSceneV.get()) && !ev::isNull(fromSceneV.get())) ||
+                                        (!ev::isUndefined(fromNodesV.get()) && !ev::isNull(fromNodesV.get()));
+                if (wantsScene) {
+                    ev::Persistent sbV(ev::getProperty(optsRoot.get(), "sceneBounds"));
+                    ev::Persistent collectOpts;
+                    if (ev::isObject(sbV.get())) {
+                        collectOpts.set(optsRoot.get());
+                    } else {
+                        // Auto-inject padded sceneBounds covering all touched tiles + Recast border.
+                        const float pad = std::max(h->mesh->tileWorldSize(), 2.0f) + 2.0f;
+                        float wbMin[3] = {bmin[0] - pad, bmin[1] - 4.0f, bmin[2] - pad};
+                        float wbMax[3] = {bmax[0] + pad, bmax[1] + 4.0f, bmax[2] + pad};
+                        float meshMin[3], meshMax[3];
+                        if (h->mesh->worldBounds(meshMin, meshMax)) {
+                            wbMin[1] = std::min(wbMin[1], meshMin[1] - 1.0f);
+                            wbMax[1] = std::max(wbMax[1], meshMax[1] + 1.0f);
+                        }
+                        ObjectBuilder sbObj;
+                        sbObj.set("minX", ev::fromDouble(wbMin[0]));
+                        sbObj.set("maxX", ev::fromDouble(wbMax[0]));
+                        sbObj.set("minY", ev::fromDouble(wbMin[1]));
+                        sbObj.set("maxY", ev::fromDouble(wbMax[1]));
+                        sbObj.set("minZ", ev::fromDouble(wbMin[2]));
+                        sbObj.set("maxZ", ev::fromDouble(wbMax[2]));
+                        ev::Persistent sbObjP(sbObj.get());
+                        ObjectBuilder proxy;
+                        if (!ev::isUndefined(fromSceneV.get())) proxy.set("fromScene", fromSceneV.get());
+                        if (!ev::isUndefined(fromNodesV.get())) proxy.set("fromNodes", fromNodesV.get());
+                        ev::Persistent stepV(ev::getProperty(optsRoot.get(), "voxelMaxStep"));
+                        if (!ev::isUndefined(stepV.get())) proxy.set("voxelMaxStep", stepV.get());
+                        ev::Persistent igV(ev::getProperty(optsRoot.get(), "ignoreNodes"));
+                        if (!ev::isUndefined(igV.get())) proxy.set("ignoreNodes", igV.get());
+                        proxy.set("sceneBounds", sbObjP.get());
+                        collectOpts.set(proxy.get());
+                    }
+                    std::string err;
+                    if (!hooks.collectGeometry(collectOpts.get(), xyz, indices, err)) {
+                        if (!err.empty()) return ev::throwTypeError(err);
+                    }
+                }
+            }
+        }
+
+        const int rebuilt = h->mesh->rebuildTilesInBounds(
+            bmin, bmax, xyz.data(), xyz.size() / 3, indices.data(), indices.size());
+        if (rebuilt < 0) {
+            return ev::throwError("rebuildBounds failed: " + h->mesh->lastError());
+        }
+        return ev::fromDouble(static_cast<double>(rebuilt));
+    });
 }
 
 Value makeNavMeshHandle(std::shared_ptr<brogameagent::NavMesh> mesh) {
