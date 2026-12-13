@@ -140,8 +140,8 @@ void checkHeadSizes(const std::vector<int>& sizes, const char* what) {
     constexpr size_t kMaxHeads = 64;
     constexpr int kMaxHead = 1 << 24;
     if (sizes.size() > kMaxHeads) {
-        throw JsRangeError(std::string(what) + " may hold at most " +
-                           std::to_string(kMaxHeads) + " heads");
+        ev::throwRangeError(std::string(what) + " may hold at most " +
+                            std::to_string(kMaxHeads) + " heads");
     }
     int64_t product = 1;
     for (size_t i = 0; i < sizes.size(); ++i) {
@@ -151,8 +151,8 @@ void checkHeadSizes(const std::vector<int>& sizes, const char* what) {
         }
         product *= sizes[i];
         if (product > std::numeric_limits<int32_t>::max()) {
-            throw JsRangeError(std::string(what) +
-                               ": the product of the head sizes must fit in int32");
+            ev::throwRangeError(std::string(what) +
+                                ": the product of the head sizes must fit in int32");
         }
     }
 }

@@ -25,28 +25,11 @@ namespace {
 
 constexpr uint64_t kDefaultSeed = 0xC0DE1234ULL;
 
-/// brotensor throws std::runtime_error on a shape/device mismatch; an
-/// uncaught throw would unwind through the compiled JS frame, so every call
-/// into a circuit goes through this.
-template <typename Fn>
-Value guarded(Fn&& fn) {
-    try {
-        fn();
-    } catch (const std::exception& e) {
-        return ev::throwError(e.what());
-    }
-    return ev::undefined();
-}
-
 /// The `save()` body every circuit shares.
 template <typename T>
 Value saveCircuit(T& c) {
     std::vector<uint8_t> bytes;
-    try {
-        c.save_to(bytes);
-    } catch (const std::exception& e) {
-        return ev::throwError(e.what());
-    }
+    c.save_to(bytes);
     return makeUint8Array(bytes.data(), bytes.size());
 }
 
@@ -56,11 +39,7 @@ Value loadCircuit(T& c, Value arg) {
     RawBytes raw = rawBytes(arg);
     if (!raw.data) return ev::throwTypeError("expected TypedArray");
     size_t off = 0;
-    try {
-        c.load_from(raw.data, off, raw.size);
-    } catch (const std::exception& e) {
-        return ev::throwError(e.what());
-    }
+    c.load_from(raw.data, off, raw.size);
     return ev::undefined();
 }
 
@@ -115,24 +94,22 @@ void decorateLinear(ObjectBuilder& b) {
         if (!d) return ev::throwTypeError("Linear.init: bad receiver");
         uint64_t s = readSeedArg(argAt(a, 2), kDefaultSeed);
         const int in = dimAt(a, 0, "Linear.init: in"), out = dimAt(a, 1, "Linear.init: out");
-        try {
-            d->l.init(in, out, s);
-        } catch (const std::exception& e) {
-            return ev::throwError(e.what());
-        }
+        d->l.init(in, out, s);
         return makeBigIntValue(s);
     });
     b.def("forward", 2, [](Value self, std::span<const Value> a) -> Value {
         auto* d = unwrapLinear(self);
         auto [x, y] = tensorArgs<2>(a, {0, 1});
         if (!d || !x || !y) return ev::throwTypeError("Linear.forward(x,y) expects Tensors");
-        return guarded([&] { d->l.forward(*x.ptr, *y.ptr); });
+        d->l.forward(*x.ptr, *y.ptr);
+        return ev::undefined();
     });
     b.def("backward", 2, [](Value self, std::span<const Value> a) -> Value {
         auto* d = unwrapLinear(self);
         auto [dY, dX] = tensorArgs<2>(a, {0, 1});
         if (!d || !dY || !dX) return ev::throwTypeError("Linear.backward(dY,dX) expects Tensors");
-        return guarded([&] { d->l.backward(*dY.ptr, *dX.ptr); });
+        d->l.backward(*dY.ptr, *dX.ptr);
+        return ev::undefined();
     });
     b.def("zeroGrad", 0, [](Value self, std::span<const Value>) -> Value {
         auto* d = unwrapLinear(self);
@@ -142,9 +119,8 @@ void decorateLinear(ObjectBuilder& b) {
     b.def("sgdStep", 2, [](Value self, std::span<const Value> a) -> Value {
         auto* d = unwrapLinear(self);
         if (!d) return ev::undefined();
-        return guarded([&] {
-            d->l.sgd_step(static_cast<float>(numAt(a, 0)), static_cast<float>(numAt(a, 1)));
-        });
+        d->l.sgd_step(static_cast<float>(numAt(a, 0)), static_cast<float>(numAt(a, 1)));
+        return ev::undefined();
     });
     b.def("save", 0, [](Value self, std::span<const Value>) -> Value {
         auto* d = unwrapLinear(self);
@@ -173,13 +149,15 @@ void decorateActivation(ObjectBuilder& b, const char* label) {
         auto* d = Unwrap(self);
         auto [x, y] = tensorArgs<2>(a, {0, 1});
         if (!d || !x || !y) return ev::throwTypeError(std::string(label) + ".forward(x,y)");
-        return guarded([&] { (d->*Field).forward(*x.ptr, *y.ptr); });
+        (d->*Field).forward(*x.ptr, *y.ptr);
+        return ev::undefined();
     });
     b.def("backward", 2, [label](Value self, std::span<const Value> a) -> Value {
         auto* d = Unwrap(self);
         auto [dY, dX] = tensorArgs<2>(a, {0, 1});
         if (!d || !dY || !dX) return ev::throwTypeError(std::string(label) + ".backward(dY,dX)");
-        return guarded([&] { (d->*Field).backward(*dY.ptr, *dX.ptr); });
+        (d->*Field).backward(*dY.ptr, *dX.ptr);
+        return ev::undefined();
     });
     // Present so an activation drops into the same training loop as a
     // parameterised circuit; both are no-ops.
@@ -213,24 +191,22 @@ void decorateDeepSets(ObjectBuilder& b) {
             cfg.embed_dim = getCountProp(a[0], "embedDim", cfg.embed_dim);
         }
         uint64_t s = readSeedArg(argAt(a, 1), kDefaultSeed);
-        try {
-            d->e.init(cfg, s);
-        } catch (const std::exception& e) {
-            return ev::throwError(e.what());
-        }
+        d->e.init(cfg, s);
         return makeBigIntValue(s);
     });
     b.def("forward", 2, [](Value self, std::span<const Value> a) -> Value {
         auto* d = unwrapDeepSets(self);
         auto [x, y] = tensorArgs<2>(a, {0, 1});
         if (!d || !x || !y) return ev::throwTypeError("DeepSetsEncoder.forward(x,y)");
-        return guarded([&] { d->e.forward(*x.ptr, *y.ptr); });
+        d->e.forward(*x.ptr, *y.ptr);
+        return ev::undefined();
     });
     b.def("backward", 2, [](Value self, std::span<const Value> a) -> Value {
         auto* d = unwrapDeepSets(self);
         auto [dY, dX] = tensorArgs<2>(a, {0, 1});
         if (!d || !dY || !dX) return ev::throwTypeError("DeepSetsEncoder.backward(dY,dX)");
-        return guarded([&] { d->e.backward(*dY.ptr, *dX.ptr); });
+        d->e.backward(*dY.ptr, *dX.ptr);
+        return ev::undefined();
     });
     b.def("zeroGrad", 0, [](Value self, std::span<const Value>) -> Value {
         auto* d = unwrapDeepSets(self);
@@ -240,9 +216,8 @@ void decorateDeepSets(ObjectBuilder& b) {
     b.def("sgdStep", 2, [](Value self, std::span<const Value> a) -> Value {
         auto* d = unwrapDeepSets(self);
         if (!d) return ev::undefined();
-        return guarded([&] {
-            d->e.sgd_step(static_cast<float>(numAt(a, 0)), static_cast<float>(numAt(a, 1)));
-        });
+        d->e.sgd_step(static_cast<float>(numAt(a, 0)), static_cast<float>(numAt(a, 1)));
+        return ev::undefined();
     });
     b.def("save", 0, [](Value self, std::span<const Value>) -> Value {
         auto* d = unwrapDeepSets(self);
@@ -271,11 +246,7 @@ void decorateValueHead(ObjectBuilder& b) {
         if (!d) return ev::throwTypeError("ValueHead.init: bad receiver");
         uint64_t s = readSeedArg(argAt(a, 2), kDefaultSeed);
         const int in = dimAt(a, 0, "ValueHead.init: in"), hidden = dimAt(a, 1, "ValueHead.init: hidden");
-        try {
-            d->v.init(in, hidden, s);
-        } catch (const std::exception& e) {
-            return ev::throwError(e.what());
-        }
+        d->v.init(in, hidden, s);
         return makeBigIntValue(s);
     });
     b.def("forward", 1, [](Value self, std::span<const Value> a) -> Value {
@@ -283,18 +254,15 @@ void decorateValueHead(ObjectBuilder& b) {
         TensorArg e = tensorArg(argAt(a, 0));
         if (!d || !e) return ev::throwTypeError("ValueHead.forward(embed)");
         float v = 0.0f;
-        try {
-            d->v.forward(*e.ptr, v);
-        } catch (const std::exception& ex) {
-            return ev::throwError(ex.what());
-        }
+        d->v.forward(*e.ptr, v);
         return ev::fromDouble(v);
     });
     b.def("backward", 2, [](Value self, std::span<const Value> a) -> Value {
         auto* d = unwrapValueHead(self);
         TensorArg de = tensorArg(argAt(a, 1));
         if (!d || !de) return ev::throwTypeError("ValueHead.backward(dValue,dEmbed)");
-        return guarded([&] { d->v.backward(static_cast<float>(numAt(a, 0)), *de.ptr); });
+        d->v.backward(static_cast<float>(numAt(a, 0)), *de.ptr);
+        return ev::undefined();
     });
     b.def("zeroGrad", 0, [](Value self, std::span<const Value>) -> Value {
         auto* d = unwrapValueHead(self);
@@ -304,9 +272,8 @@ void decorateValueHead(ObjectBuilder& b) {
     b.def("sgdStep", 2, [](Value self, std::span<const Value> a) -> Value {
         auto* d = unwrapValueHead(self);
         if (!d) return ev::undefined();
-        return guarded([&] {
-            d->v.sgd_step(static_cast<float>(numAt(a, 0)), static_cast<float>(numAt(a, 1)));
-        });
+        d->v.sgd_step(static_cast<float>(numAt(a, 0)), static_cast<float>(numAt(a, 1)));
+        return ev::undefined();
     });
     b.def("save", 0, [](Value self, std::span<const Value>) -> Value {
         auto* d = unwrapValueHead(self);
@@ -339,24 +306,22 @@ void decorateFactoredHead(ObjectBuilder& b) {
         if (!d) return ev::throwTypeError("FactoredPolicyHead.init: bad receiver");
         uint64_t s = readSeedArg(argAt(a, 1), kDefaultSeed);
         const int in = dimAt(a, 0, "FactoredPolicyHead.init: in");
-        try {
-            d->h.init(in, s);
-        } catch (const std::exception& e) {
-            return ev::throwError(e.what());
-        }
+        d->h.init(in, s);
         return makeBigIntValue(s);
     });
     b.def("forward", 2, [](Value self, std::span<const Value> a) -> Value {
         auto* d = unwrapFactoredHead(self);
         auto [e, l] = tensorArgs<2>(a, {0, 1});
         if (!d || !e || !l) return ev::throwTypeError("FactoredPolicyHead.forward(embed,logits)");
-        return guarded([&] { d->h.forward(*e.ptr, *l.ptr); });
+        d->h.forward(*e.ptr, *l.ptr);
+        return ev::undefined();
     });
     b.def("backward", 2, [](Value self, std::span<const Value> a) -> Value {
         auto* d = unwrapFactoredHead(self);
         auto [dl, de] = tensorArgs<2>(a, {0, 1});
         if (!d || !dl || !de) return ev::throwTypeError("FactoredPolicyHead.backward(dLogits,dEmbed)");
-        return guarded([&] { d->h.backward(*dl.ptr, *de.ptr); });
+        d->h.backward(*dl.ptr, *de.ptr);
+        return ev::undefined();
     });
     b.def("zeroGrad", 0, [](Value self, std::span<const Value>) -> Value {
         auto* d = unwrapFactoredHead(self);
@@ -366,9 +331,8 @@ void decorateFactoredHead(ObjectBuilder& b) {
     b.def("sgdStep", 2, [](Value self, std::span<const Value> a) -> Value {
         auto* d = unwrapFactoredHead(self);
         if (!d) return ev::undefined();
-        return guarded([&] {
-            d->h.sgd_step(static_cast<float>(numAt(a, 0)), static_cast<float>(numAt(a, 1)));
-        });
+        d->h.sgd_step(static_cast<float>(numAt(a, 0)), static_cast<float>(numAt(a, 1)));
+        return ev::undefined();
     });
     b.def("save", 0, [](Value self, std::span<const Value>) -> Value {
         auto* d = unwrapFactoredHead(self);
@@ -420,11 +384,7 @@ void installAINnCircuits(ObjectBuilder& nnNs) {
         if (a.size() >= 2) {
             uint64_t s = a.size() >= 3 ? readSeedArg(a[2], kDefaultSeed) : kDefaultSeed;
             const int in = dimAt(a, 0, "createLinear: in"), out = dimAt(a, 1, "createLinear: out");
-            try {
-                cell->l.init(in, out, s);
-            } catch (const std::exception& e) {
-                return ev::throwError(e.what());
-            }
+            cell->l.init(in, out, s);
         }
         return g_linearClass.createInstance(std::move(cell));
     });
@@ -444,11 +404,7 @@ void installAINnCircuits(ObjectBuilder& nnNs) {
             cfg.embed_dim = getCountProp(a[0], "embedDim", cfg.embed_dim);
         }
         uint64_t s = a.size() >= 2 ? readSeedArg(a[1], kDefaultSeed) : kDefaultSeed;
-        try {
-            cell->e.init(cfg, s);
-        } catch (const std::exception& e) {
-            return ev::throwError(e.what());
-        }
+        cell->e.init(cfg, s);
         return g_deepSetsClass.createInstance(std::move(cell));
     });
     nnNs.def("createValueHead", 3, [](Value, std::span<const Value> a) -> Value {
@@ -457,11 +413,7 @@ void installAINnCircuits(ObjectBuilder& nnNs) {
             uint64_t s = a.size() >= 3 ? readSeedArg(a[2], kDefaultSeed) : kDefaultSeed;
             const int in = dimAt(a, 0, "createValueHead: in");
             const int hidden = dimAt(a, 1, "createValueHead: hidden");
-            try {
-                cell->v.init(in, hidden, s);
-            } catch (const std::exception& e) {
-                return ev::throwError(e.what());
-            }
+            cell->v.init(in, hidden, s);
         }
         return g_valueHeadClass.createInstance(std::move(cell));
     });
@@ -470,11 +422,7 @@ void installAINnCircuits(ObjectBuilder& nnNs) {
         if (!a.empty()) {
             uint64_t s = a.size() >= 2 ? readSeedArg(a[1], kDefaultSeed) : kDefaultSeed;
             const int in = dimAt(a, 0, "createFactoredPolicyHead: in");
-            try {
-                cell->h.init(in, s);
-            } catch (const std::exception& e) {
-                return ev::throwError(e.what());
-            }
+            cell->h.init(in, s);
         }
         return g_factoredHeadClass.createInstance(std::move(cell));
     });

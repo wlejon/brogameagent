@@ -337,11 +337,7 @@ Value createGridTrainer(std::span<const Value> a) {
     }
 
     auto cell = std::make_unique<HostGridTrainer>();
-    try {
-        cell->tr = std::make_unique<grid::GridTrainer>(std::move(cfg));
-    } catch (const std::exception& e) {
-        return ev::throwError(e.what());
-    }
+    cell->tr = std::make_unique<grid::GridTrainer>(std::move(cfg));
     return g_gridTrainerClass.createInstance(std::move(cell));
 }
 

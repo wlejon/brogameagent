@@ -39,7 +39,7 @@ struct JsRangeError : std::runtime_error {
 /// name exactly.
 inline constexpr int64_t kMaxSafeInt = (int64_t{1} << 53) - 1;
 
-[[noreturn]] inline void throwIntRange(std::string_view what, double d, int64_t lo, int64_t hi) {
+inline void throwIntRange(std::string_view what, double d, int64_t lo, int64_t hi) {
     std::string msg(what);
     msg += " must be an integer in [";
     msg += std::to_string(lo);
@@ -49,7 +49,7 @@ inline constexpr int64_t kMaxSafeInt = (int64_t{1} << 53) - 1;
     if (std::isnan(d)) msg += "NaN";
     else if (std::isinf(d)) msg += d > 0 ? "Infinity" : "-Infinity";
     else msg += std::to_string(d);
-    throw JsRangeError(msg);
+    ev::throwRangeError(msg);
 }
 
 /// `d` truncated toward zero, or JsRangeError naming `what` when it is NaN
@@ -95,7 +95,7 @@ inline uint64_t checkedU64(Value v, std::string_view what, uint64_t def = 0) {
     if (!(t >= 0.0 && t < 18446744073709551616.0)) {
         std::string msg(what);
         msg += " must be a non-negative integer below 2^64 (or a BigInt)";
-        throw JsRangeError(msg);
+        ev::throwRangeError(msg);
     }
     return static_cast<uint64_t>(t);
 }

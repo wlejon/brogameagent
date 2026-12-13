@@ -16,16 +16,6 @@ namespace brogameagent::api {
 
 namespace {
 
-template <typename Fn>
-Value guardedOp(Fn&& fn) {
-    try {
-        fn();
-    } catch (const std::exception& e) {
-        return ev::throwError(e.what());
-    }
-    return ev::undefined();
-}
-
 // A resolved optional mask: `ptr` is null for no mask, else `need` FP32
 // entries on the device the op reads the mask on. That is the caller's own
 // buffer when it already lives there, else `staged`, a copy moved there.
@@ -57,10 +47,14 @@ bool maskArg(std::span<const Value> a, size_t i, const TensorArg& m, size_t need
         out.ptr = static_cast<const float*>(m.ptr->data);
         return true;
     }
+    std::string stageErr;
     try {
         out.staged = m.ptr->to(dev);
     } catch (const std::exception& e) {
-        ev::throwError(std::string(what) + ": " + e.what());
+        stageErr = e.what();
+    }
+    if (!stageErr.empty()) {
+        ev::throwError(std::string(what) + ": " + stageErr);
         return false;
     }
     out.ptr = static_cast<const float*>(out.staged.data);
@@ -86,44 +80,48 @@ void installAINnOps(ObjectBuilder& nnNs) {
         if (a.size() < 4) return ev::throwTypeError("linearForward(W,b,x,y)");
         auto [W, b, x, y] = tensorArgs<4>(a, {0, 1, 2, 3});
         if (!W || !b || !x || !y) return ev::throwTypeError("expected Tensors");
-        return guardedOp([&] { brotensor::linear_forward(*W.ptr, *b.ptr, *x.ptr, *y.ptr); });
+        brotensor::linear_forward(*W.ptr, *b.ptr, *x.ptr, *y.ptr);
+        return ev::undefined();
     });
 
     nnNs.def("linearBackward", 6, [](Value, std::span<const Value> a) -> Value {
         if (a.size() < 6) return ev::throwTypeError("linearBackward(W,x,dY,dX,dW,dB)");
         auto [W, x, dY, dX, dW, dB] = tensorArgs<6>(a, {0, 1, 2, 3, 4, 5});
         if (!W || !x || !dY || !dX || !dW || !dB) return ev::throwTypeError("expected Tensors");
-        return guardedOp([&] {
-            brotensor::linear_backward(*W.ptr, *x.ptr, *dY.ptr, *dX.ptr, *dW.ptr, *dB.ptr);
-        });
+        brotensor::linear_backward(*W.ptr, *x.ptr, *dY.ptr, *dX.ptr, *dW.ptr, *dB.ptr);
+        return ev::undefined();
     });
 
     nnNs.def("reluForward", 2, [](Value, std::span<const Value> a) -> Value {
         if (a.size() < 2) return ev::throwTypeError("reluForward(x,y)");
         auto [x, y] = tensorArgs<2>(a, {0, 1});
         if (!x || !y) return ev::throwTypeError("expected Tensors");
-        return guardedOp([&] { brotensor::relu_forward(*x.ptr, *y.ptr); });
+        brotensor::relu_forward(*x.ptr, *y.ptr);
+        return ev::undefined();
     });
 
     nnNs.def("reluBackward", 3, [](Value, std::span<const Value> a) -> Value {
         if (a.size() < 3) return ev::throwTypeError("reluBackward(x,dY,dX)");
         auto [x, dY, dX] = tensorArgs<3>(a, {0, 1, 2});
         if (!x || !dY || !dX) return ev::throwTypeError("expected Tensors");
-        return guardedOp([&] { brotensor::relu_backward(*x.ptr, *dY.ptr, *dX.ptr); });
+        brotensor::relu_backward(*x.ptr, *dY.ptr, *dX.ptr);
+        return ev::undefined();
     });
 
     nnNs.def("tanhForward", 2, [](Value, std::span<const Value> a) -> Value {
         if (a.size() < 2) return ev::throwTypeError("tanhForward(x,y)");
         auto [x, y] = tensorArgs<2>(a, {0, 1});
         if (!x || !y) return ev::throwTypeError("expected Tensors");
-        return guardedOp([&] { brotensor::tanh_forward(*x.ptr, *y.ptr); });
+        brotensor::tanh_forward(*x.ptr, *y.ptr);
+        return ev::undefined();
     });
 
     nnNs.def("tanhBackward", 3, [](Value, std::span<const Value> a) -> Value {
         if (a.size() < 3) return ev::throwTypeError("tanhBackward(y,dY,dX)");
         auto [y, dY, dX] = tensorArgs<3>(a, {0, 1, 2});
         if (!y || !dY || !dX) return ev::throwTypeError("expected Tensors");
-        return guardedOp([&] { brotensor::tanh_backward(*y.ptr, *dY.ptr, *dX.ptr); });
+        brotensor::tanh_backward(*y.ptr, *dY.ptr, *dX.ptr);
+        return ev::undefined();
     });
 
     nnNs.def("softmaxForward", 3, [](Value, std::span<const Value> a) -> Value {
@@ -134,14 +132,16 @@ void installAINnOps(ObjectBuilder& nnNs) {
         if (!maskArg(a, 2, m, static_cast<size_t>(l.ptr->size()), l.ptr->device,
                      "softmaxForward: mask", mask))
             return ev::undefined();
-        return guardedOp([&] { brotensor::softmax_forward(*l.ptr, *p.ptr, mask.ptr); });
+        brotensor::softmax_forward(*l.ptr, *p.ptr, mask.ptr);
+        return ev::undefined();
     });
 
     nnNs.def("softmaxBackward", 3, [](Value, std::span<const Value> a) -> Value {
         if (a.size() < 3) return ev::throwTypeError("softmaxBackward(probs,dProbs,dLogits)");
         auto [p, dp, dl] = tensorArgs<3>(a, {0, 1, 2});
         if (!p || !dp || !dl) return ev::throwTypeError("expected Tensors");
-        return guardedOp([&] { brotensor::softmax_backward(*p.ptr, *dp.ptr, *dl.ptr); });
+        brotensor::softmax_backward(*p.ptr, *dp.ptr, *dl.ptr);
+        return ev::undefined();
     });
 
     nnNs.def("softmaxXent", 5, [](Value, std::span<const Value> a) -> Value {
@@ -152,12 +152,7 @@ void installAINnOps(ObjectBuilder& nnNs) {
         if (!maskArg(a, 4, m, static_cast<size_t>(l.ptr->size()), l.ptr->device,
                      "softmaxXent: mask", mask))
             return ev::undefined();
-        float loss = 0.0f;
-        try {
-            loss = brotensor::softmax_xent(*l.ptr, *t.ptr, *p.ptr, *dl.ptr, mask.ptr);
-        } catch (const std::exception& e) {
-            return ev::throwError(e.what());
-        }
+        float loss = brotensor::softmax_xent(*l.ptr, *t.ptr, *p.ptr, *dl.ptr, mask.ptr);
         return ev::fromDouble(loss);
     });
 
@@ -176,16 +171,16 @@ void installAINnOps(ObjectBuilder& nnNs) {
         if (a.size() < 2) return ev::throwTypeError("addInplace(y,x)");
         auto [y, x] = tensorArgs<2>(a, {0, 1});
         if (!x || !y) return ev::throwTypeError("expected Tensors");
-        return guardedOp([&] { brotensor::add_inplace(*y.ptr, *x.ptr); });
+        brotensor::add_inplace(*y.ptr, *x.ptr);
+        return ev::undefined();
     });
 
     nnNs.def("addScalarInplace", 2, [](Value, std::span<const Value> a) -> Value {
         if (a.size() < 2) return ev::throwTypeError("addScalarInplace(y,s)");
         TensorArg y = tensorArg(a[0]);
         if (!y) return ev::throwTypeError("expected Tensor");
-        return guardedOp([&] {
-            brotensor::add_scalar_inplace(*y.ptr, static_cast<float>(numAt(a, 1)));
-        });
+        brotensor::add_scalar_inplace(*y.ptr, static_cast<float>(numAt(a, 1)));
+        return ev::undefined();
     });
 
     nnNs.def("xavierInit", 2, [](Value, std::span<const Value> a) -> Value {
@@ -193,11 +188,7 @@ void installAINnOps(ObjectBuilder& nnNs) {
         TensorArg W = tensorArg(a[0]);
         if (!W) return ev::throwTypeError("expected Tensor");
         uint64_t s = a.size() >= 2 ? readSeedArg(a[1], 0xC0DE1234ULL) : 0xC0DE1234ULL;
-        try {
-            brotensor::xavier_init(*W.ptr, s);
-        } catch (const std::exception& e) {
-            return ev::throwError(e.what());
-        }
+        brotensor::xavier_init(*W.ptr, s);
         return makeBigIntValue(s);
     });
 
@@ -215,7 +206,8 @@ void installAINnOps(ObjectBuilder& nnNs) {
             !maskArg(a, 3, bm, nn::FactoredPolicyHead::N_ABILITY - 1, brotensor::Device::CPU,
                      "factoredSoftmax: abilMask", bMask))
             return ev::undefined();
-        return guardedOp([&] { nn::factored_softmax(*l.ptr, *p.ptr, aMask.ptr, bMask.ptr); });
+        nn::factored_softmax(*l.ptr, *p.ptr, aMask.ptr, bMask.ptr);
+        return ev::undefined();
     });
 
     nnNs.def("factoredXent", 8, [](Value, std::span<const Value> a) -> Value {
@@ -231,13 +223,8 @@ void installAINnOps(ObjectBuilder& nnNs) {
             !maskArg(a, 7, bm, nn::FactoredPolicyHead::N_ABILITY - 1, brotensor::Device::CPU,
                      "factoredXent: abilMask", bMask))
             return ev::undefined();
-        float loss = 0.0f;
-        try {
-            loss = nn::factored_xent(*l.ptr, *mt.ptr, *at.ptr, *abt.ptr, *p.ptr, *dl.ptr,
-                                     aMask.ptr, bMask.ptr);
-        } catch (const std::exception& e) {
-            return ev::throwError(e.what());
-        }
+        float loss = nn::factored_xent(*l.ptr, *mt.ptr, *at.ptr, *abt.ptr, *p.ptr, *dl.ptr,
+                                       aMask.ptr, bMask.ptr);
         return ev::fromDouble(loss);
     });
 
@@ -274,7 +261,14 @@ void installAINnOps(ObjectBuilder& nnNs) {
         if (masks && static_cast<int>(mN) < offsets.back()) {
             return ev::throwTypeError("headMasks shorter than sum(headSizes)");
         }
-        return guardedOp([&] { nn::factored_to_flat(logits, sizes, offsets, flat, masks); });
+        std::string err;
+        try {
+            nn::factored_to_flat(logits, sizes, offsets, flat, masks);
+            return ev::undefined();
+        } catch (const std::exception& e) {
+            err = e.what();
+        }
+        return ev::throwError(err);
     });
 
     nnNs.def("flatActionCount", 1, [](Value, std::span<const Value> a) -> Value {

@@ -184,25 +184,14 @@ void decorateGenericTrainer(ObjectBuilder& b) {
     b.def("step", 0, [](Value self, std::span<const Value>) -> Value {
         auto* d = unwrapGenericTrainer(self);
         if (!d || !d->trainer) return ObjectBuilder{}.get();
-        learn::GenericTrainStep s;
-        try {
-            s = d->trainer->step();
-        } catch (const std::exception& e) {
-            return ev::throwError(e.what());
-        }
+        learn::GenericTrainStep s = d->trainer->step();
         return makeTrainStepObject(s.loss_value, s.loss_policy, s.loss_total, s.samples);
     });
     b.def("stepN", 1, [](Value self, std::span<const Value> a) -> Value {
         auto* d = unwrapGenericTrainer(self);
         if (!d || !d->trainer) return ObjectBuilder{}.get();
-        learn::GenericTrainStep s;
-        // Outside the try: its RangeError must not become a plain Error.
         const int n = static_cast<int>(intAt(a, 0, 0, INT32_MAX, "stepN: n"));
-        try {
-            s = d->trainer->step_n(n);
-        } catch (const std::exception& e) {
-            return ev::throwError(e.what());
-        }
+        learn::GenericTrainStep s = d->trainer->step_n(n);
         return makeTrainStepObject(s.loss_value, s.loss_policy, s.loss_total, s.samples);
     });
 }
@@ -221,12 +210,7 @@ void decorateInferenceServer(ObjectBuilder& b) {
         float* obsPtr = floatPtr(a[0], n);
         if (!obsPtr) return ev::throwTypeError("evaluate: obs must be a Float32Array");
         std::vector<float> obs(obsPtr, obsPtr + n);
-        learn::BatchedInferenceServer::EvalResult r;
-        try {
-            r = d->server->evaluate(obs);
-        } catch (const std::exception& e) {
-            return ev::throwError(e.what());
-        }
+        auto r = d->server->evaluate(obs);
         return makeEvalResultObject(r.logits, r.value);
     });
     b.def("evaluateBatch", 1, [](Value self, std::span<const Value> a) -> Value {
@@ -250,25 +234,15 @@ void decorateInferenceServer(ObjectBuilder& b) {
             size_t n = 0;
             float* obsPtr = floatPtr(rowV, n);
             if (!obsPtr) return ev::throwTypeError("evaluateBatch: each row must be a Float32Array");
-            // evaluate_async throws on a wrong-length row or a stopping
-            // server; no C++ exception may cross back into compiled JS.
-            try {
-                futures.push_back(d->server->evaluate_async(std::vector<float>(obsPtr, obsPtr + n)));
-            } catch (const std::exception& e) {
-                return ev::throwError(e.what());
-            }
+            futures.push_back(d->server->evaluate_async(std::vector<float>(obsPtr, obsPtr + n)));
         }
 
         std::vector<std::vector<float>> logits(futures.size());
         std::vector<float> values(futures.size(), 0.0f);
         for (size_t i = 0; i < futures.size(); ++i) {
-            try {
-                auto r = futures[i].get();
-                logits[i] = std::move(r.logits);
-                values[i] = r.value;
-            } catch (const std::exception& e) {
-                return ev::throwError(e.what());
-            }
+            auto r = futures[i].get();
+            logits[i] = std::move(r.logits);
+            values[i] = r.value;
         }
         return hostArrayOf(futures.size(),
                            [&](size_t i) { return makeEvalResultObject(logits[i], values[i]); });

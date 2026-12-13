@@ -31,11 +31,7 @@ Value netForward(Net* net, std::span<const Value> a, const char* label) {
     auto [x, l] = tensorArgs<2>(a, {0, 1});
     if (!x || !l) return ev::throwTypeError(std::string(label) + ".forward(x,logits)");
     float v = 0.0f;
-    try {
-        net->forward(*x.ptr, v, *l.ptr);
-    } catch (const std::exception& e) {
-        return ev::throwError(e.what());
-    }
+    net->forward(*x.ptr, v, *l.ptr);
     return ev::fromDouble(v);
 }
 
@@ -44,11 +40,7 @@ Value netBackward(Net* net, std::span<const Value> a, const char* label) {
     if (!net) return ev::throwError("net not initialized");
     TensorArg dl = tensorArg(argAt(a, 1));
     if (!dl) return ev::throwTypeError(std::string(label) + ".backward(dValue,dLogits)");
-    try {
-        net->backward(static_cast<float>(numAt(a, 0)), *dl.ptr);
-    } catch (const std::exception& e) {
-        return ev::throwError(e.what());
-    }
+    net->backward(static_cast<float>(numAt(a, 0)), *dl.ptr);
     return ev::undefined();
 }
 
@@ -59,23 +51,14 @@ Value netForwardBatched(Net* net, std::span<const Value> a, const char* label) {
     if (!x || !l || !v) {
         return ev::throwTypeError(std::string(label) + ".forwardBatched(x,logits,values) expects Tensors");
     }
-    try {
-        net->forward_batched(*x.ptr, *l.ptr, *v.ptr);
-    } catch (const std::exception& e) {
-        return ev::throwError(e.what());
-    }
+    net->forward_batched(*x.ptr, *l.ptr, *v.ptr);
     return ev::undefined();
 }
 
 template <typename Net>
 Value netSave(Net* net) {
     if (!net) return makeUint8Array(nullptr, 0);
-    std::vector<uint8_t> blob;
-    try {
-        blob = net->save();
-    } catch (const std::exception& e) {
-        return ev::throwError(e.what());
-    }
+    std::vector<uint8_t> blob = net->save();
     return makeUint8Array(blob.data(), blob.size());
 }
 
@@ -88,10 +71,14 @@ Value netLoad(Net* net, Value arg, const char* label) {
     RawBytes raw = rawBytes(arg);
     if (!raw.data) return ev::throwTypeError("expected TypedArray");
     std::vector<uint8_t> blob(raw.data, raw.data + raw.size);
+    std::string loadErr;
     try {
         net->load(blob);
     } catch (const std::exception& e) {
-        return ev::throwTypeError(std::string(label) + ".load: " + e.what());
+        loadErr = e.what();
+    }
+    if (!loadErr.empty()) {
+        return ev::throwTypeError(std::string(label) + ".load: " + loadErr);
     }
     return ev::undefined();
 }
@@ -102,11 +89,7 @@ Value netTo(Net* net, std::span<const Value> a) {
     brotensor::Device target = brotensor::Device::CPU;
     std::string error;
     if (!resolveDevice(strAt(a, 0), target, error)) return ev::throwError(error);
-    try {
-        net->to(target);
-    } catch (const std::exception& e) {
-        return ev::throwError(e.what());
-    }
+    net->to(target);
     return ev::undefined();
 }
 
@@ -379,11 +362,7 @@ void installAINnNets(ObjectBuilder& nnNs) {
             cfg.seed = readSeedArg(ev::getProperty(root.get(), "seed"), cfg.seed);
         }
         auto net = std::make_shared<nn::SingleHeroNet>();
-        try {
-            net->init(cfg);
-        } catch (const std::exception& e) {
-            return ev::throwError(e.what());
-        }
+        net->init(cfg);
         auto cell = std::make_unique<HostSingleHeroNet>();
         cell->net = std::move(net);
         return g_singleHeroNetClass.createInstance(std::move(cell));
@@ -410,11 +389,7 @@ void installAINnNets(ObjectBuilder& nnNs) {
                 "inDim, hidden[], valueHidden are required, plus one of numActions or headSizes");
         }
         auto net = std::make_shared<nn::PolicyValueNet>();
-        try {
-            net->init(cfg);
-        } catch (const std::exception& e) {
-            return ev::throwError(e.what());
-        }
+        net->init(cfg);
         auto cell = std::make_unique<HostPolicyValueNet>();
         cell->net = std::move(net);
         return g_policyValueNetClass.createInstance(std::move(cell));
@@ -436,11 +411,7 @@ void installAINnNets(ObjectBuilder& nnNs) {
             cfg.seed = readSeedArg(ev::getProperty(root.get(), "seed"), cfg.seed);
         }
         auto net = std::make_shared<nn::SingleHeroNetTX>();
-        try {
-            net->init(cfg);
-        } catch (const std::exception& e) {
-            return ev::throwError(e.what());
-        }
+        net->init(cfg);
         auto cell = std::make_unique<HostHeroNetTx>();
         cell->net = std::move(net);
         return g_heroNetTxClass.createInstance(std::move(cell));

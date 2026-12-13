@@ -197,25 +197,14 @@ void decorateExItTrainer(ObjectBuilder& b) {
     b.def("step", 0, [](Value self, std::span<const Value>) -> Value {
         auto* d = unwrapExItTrainer(self);
         if (!d || !d->trainer) return ObjectBuilder{}.get();
-        learn::TrainStep s;
-        try {
-            s = d->trainer->step();
-        } catch (const std::exception& e) {
-            return ev::throwError(e.what());
-        }
+        learn::TrainStep s = d->trainer->step();
         return makeTrainStepObject(s.loss_value, s.loss_policy, s.loss_total, s.samples);
     });
     b.def("stepN", 1, [](Value self, std::span<const Value> a) -> Value {
         auto* d = unwrapExItTrainer(self);
         if (!d || !d->trainer) return ObjectBuilder{}.get();
-        learn::TrainStep s;
-        // Outside the try: its RangeError must not become a plain Error.
         const int n = static_cast<int>(intAt(a, 0, 0, INT32_MAX, "stepN: n"));
-        try {
-            s = d->trainer->step_n(n);
-        } catch (const std::exception& e) {
-            return ev::throwError(e.what());
-        }
+        learn::TrainStep s = d->trainer->step_n(n);
         return makeTrainStepObject(s.loss_value, s.loss_policy, s.loss_total, s.samples);
     });
 }

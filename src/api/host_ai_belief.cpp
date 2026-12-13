@@ -206,7 +206,7 @@ static std::unordered_map<int, belief::EnemyParticle> parseParticleMap(Value o) 
         const long long id = std::strtoll(name.c_str(), &end, 10);
         if (end == name.c_str() || *end != '\0' || errno == ERANGE ||
             id < std::numeric_limits<int32_t>::min() || id > std::numeric_limits<int32_t>::max()) {
-            throw JsRangeError("particle map key \"" + name + "\" is not an int32 agent id");
+            ev::throwRangeError("particle map key \"" + name + "\" is not an int32 agent id");
         }
         m[static_cast<int>(id)] = p;
     }
