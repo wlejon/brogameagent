@@ -205,7 +205,15 @@ void decorateGridTrainer(ObjectBuilder& b) {
         e.failed = getBoolProperty(o.get(), "failed", false);
         Value snap = ev::getProperty(o.get(), "snapshot");
         if (!ev::isUndefined(snap) && !ev::isNull(snap)) {
-            e.start_snapshot = std::any{JsSnapshot(snap)};
+            constexpr size_t kMaxStoredSnapshots = 4096;
+            const uint64_t sid = d->nextSnapshotId++;
+            d->snapshots.emplace(sid, ev::Persistent(snap));
+            d->snapshotOrder.push_back(sid);
+            while (d->snapshotOrder.size() > kMaxStoredSnapshots) {
+                d->snapshots.erase(d->snapshotOrder.front());
+                d->snapshotOrder.pop_front();
+            }
+            e.start_snapshot = std::any{JsSnapshotId{sid}};
         }
         e.action_prefix = readIntArrayValue(ev::getProperty(o.get(), "prefix"));
         e.failure_tail = readFailureTail(ev::getProperty(o.get(), "tail"));

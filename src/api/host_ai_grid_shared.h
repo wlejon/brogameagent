@@ -20,8 +20,10 @@
 #include <brogameagent/grid/shaping.h>
 
 #include <any>
+#include <deque>
 #include <memory>
 #include <random>
+#include <unordered_map>
 #include <vector>
 
 namespace brogameagent::api {
@@ -91,9 +93,18 @@ struct HostGridReader {
     std::unique_ptr<grid::GenericReplayReader> rr;
 };
 
+struct JsSnapshotId {
+    uint64_t id = 0;
+};
+
 struct HostGridTrainer {
     uint32_t tag = kHostGridTrainerTag;
     std::unique_ptr<grid::GridTrainer> tr;
+    // JS-thread-only snapshot roots keyed by integer ID so ev::Persistent
+    // never moves onto or is destroyed by GridTrainer::loop_thread_.
+    uint64_t nextSnapshotId = 1;
+    std::deque<uint64_t> snapshotOrder;
+    std::unordered_map<uint64_t, ev::Persistent> snapshots;
 };
 
 inline HostObsWindow* unwrapObsWindow(Value v) {

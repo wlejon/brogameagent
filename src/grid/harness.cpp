@@ -66,6 +66,7 @@ void GridTrainer::ingest_episode(EpisodeSummary e) {
 
 void GridTrainer::warmup_with(const std::vector<learn::GenericSituation>& sits) {
     for (const auto& s : sits) buffer_.push(s);
+    publish_stats();
 }
 
 void GridTrainer::start() {
@@ -114,6 +115,7 @@ int GridTrainer::drain_situations(int max) {
         buffer_.push(std::move(s));
         ++n;
     }
+    if (n > 0) publish_stats();
     return n;
 }
 
@@ -152,6 +154,7 @@ int GridTrainer::drain_episodes() {
         ev.mean_return   = mean;
         emit(std::move(ev));
     }
+    if (n > 0) publish_stats();
     return n;
 }
 
@@ -199,6 +202,7 @@ bool GridTrainer::train_step() {
             }
         }
     }
+    publish_stats();
     return published;
 }
 
@@ -229,19 +233,26 @@ std::vector<GridEvent> GridTrainer::poll_events() {
     return out;
 }
 
-GridTrainerStats GridTrainer::stats() const {
+void GridTrainer::publish_stats() {
     GridTrainerStats s;
-    s.total_steps         = trainer_.total_steps();
-    s.total_publishes     = trainer_.total_publishes();
-    s.episodes_ingested   = episodes_seen_;
-    s.buffer_size         = static_cast<int>(buffer_.size());
-    s.running             = running_.load(std::memory_order_acquire);
+    s.total_steps       = trainer_.total_steps();
+    s.total_publishes   = trainer_.total_publishes();
+    s.episodes_ingested = episodes_seen_;
+    s.buffer_size       = static_cast<int>(buffer_.size());
     if (ret_filled_ > 0) {
         float m = 0.0f;
         for (int i = 0; i < ret_filled_; ++i) m += ret_window_[static_cast<size_t>(i)];
         s.trailing_mean_return = m / static_cast<float>(ret_filled_);
     }
     s.best_mean_return = best_mean_;
+    std::lock_guard<std::mutex> lock(stats_mutex_);
+    published_stats_ = s;
+}
+
+GridTrainerStats GridTrainer::stats() const {
+    std::lock_guard<std::mutex> lock(stats_mutex_);
+    GridTrainerStats s = published_stats_;
+    s.running = running_.load(std::memory_order_acquire);
     return s;
 }
 

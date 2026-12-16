@@ -227,6 +227,9 @@ void decorateInferenceServer(ObjectBuilder& b) {
 
         // Fan out through evaluate_async so concurrent rows coalesce into one
         // batch on the server's worker thread, then wait on each future.
+        // Keep a local shared_ptr copy so a JS getter on `arr` calling
+        // `this.shutdown()` cannot destroy the server mid-loop.
+        auto server = d->server;
         std::vector<std::future<learn::BatchedInferenceServer::EvalResult>> futures;
         futures.reserve(reserveHint(len));
         for (uint32_t i = 0; i < len; ++i) {
@@ -234,7 +237,7 @@ void decorateInferenceServer(ObjectBuilder& b) {
             size_t n = 0;
             float* obsPtr = floatPtr(rowV, n);
             if (!obsPtr) return ev::throwTypeError("evaluateBatch: each row must be a Float32Array");
-            futures.push_back(d->server->evaluate_async(std::vector<float>(obsPtr, obsPtr + n)));
+            futures.push_back(server->evaluate_async(std::vector<float>(obsPtr, obsPtr + n)));
         }
 
         std::vector<std::vector<float>> logits(futures.size());

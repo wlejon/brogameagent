@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -148,6 +149,7 @@ private:
 
     // Push one event to the queue (and the optional callback).
     void emit(GridEvent e);
+    void publish_stats();
 
     // ─── State ────────────────────────────────────────────────────────
     GridTrainerConfig          cfg_;
@@ -171,6 +173,9 @@ private:
     std::atomic<bool>   running_{false};
     std::atomic<bool>   stop_flag_{false};
     std::thread         loop_thread_;
+
+    mutable std::mutex  stats_mutex_;
+    GridTrainerStats    published_stats_{};
 
     // Event surface.
     std::vector<GridEvent>                          events_;

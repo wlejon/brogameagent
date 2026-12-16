@@ -39,12 +39,16 @@ void tensor_write(const brotensor::Tensor& t, std::vector<uint8_t>& out) {
 }
 
 void tensor_read(brotensor::Tensor& t, const uint8_t* data, size_t& offset, size_t size) {
-    BGA_CHECK(offset + sizeof(int32_t) * 2 <= size);
+    constexpr uint64_t kMaxElements = 256ULL * 1024ULL * 1024ULL;
+    BGA_CHECK(offset <= size && size - offset >= sizeof(int32_t) * 2);
     int32_t r = 0, c = 0;
     std::memcpy(&r, data + offset, sizeof(int32_t)); offset += sizeof(int32_t);
     std::memcpy(&c, data + offset, sizeof(int32_t)); offset += sizeof(int32_t);
-    const size_t bytes = static_cast<size_t>(r) * c * sizeof(float);
-    BGA_CHECK(offset + bytes <= size);
+    BGA_CHECK(r >= 0 && c >= 0);
+    const uint64_t elems = static_cast<uint64_t>(r) * static_cast<uint64_t>(c);
+    BGA_CHECK(elems <= kMaxElements);
+    const size_t bytes = static_cast<size_t>(elems) * sizeof(float);
+    BGA_CHECK(bytes <= size - offset);
     brotensor::Tensor h = brotensor::Tensor::mat(r, c);
     if (bytes) std::memcpy(h.ptr(), data + offset, bytes);
     offset += bytes;

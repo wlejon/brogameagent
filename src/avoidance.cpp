@@ -46,6 +46,10 @@ int AvoidanceSim::addAgent(Vec2 position, const AvoidanceAgentParams& params) {
     Slot s;
     s.position = position;
     s.params = params;
+    s.params.timeHorizon = std::isfinite(s.params.timeHorizon)
+        ? std::max(s.params.timeHorizon, 1e-4f) : 1e-4f;
+    s.params.timeHorizonObst = std::isfinite(s.params.timeHorizonObst)
+        ? std::max(s.params.timeHorizonObst, 1e-4f) : 1e-4f;
     agents_.push_back(s);
     return (int)agents_.size() - 1;
 }
@@ -167,7 +171,9 @@ void AvoidanceSim::gatherNeighbors_(int i, std::vector<std::pair<float, int>>& o
 void AvoidanceSim::gatherObstacleEdges_(int i, std::vector<std::pair<float, int>>& out) const {
     out.clear();
     const Slot& self = agents_[(size_t)i];
-    const float range = self.params.timeHorizonObst * self.params.maxSpeed + self.params.radius;
+    const float thObst = std::isfinite(self.params.timeHorizonObst)
+        ? std::max(self.params.timeHorizonObst, 1e-4f) : 1e-4f;
+    const float range = thObst * self.params.maxSpeed + self.params.radius;
     const float rangeSq = range * range;
     for (int v = 0; v < (int)obstacles_.size(); v++) {
         const ObstacleVertex& o = obstacles_[(size_t)v];
@@ -324,7 +330,9 @@ bromath::Vec2 AvoidanceSim::solveAgent_(int i, float dt,
     // the edge endpoints. The current velocity is projected onto the nearest
     // boundary feature of that region and the ORCA line is placed there.
     // Obstacles take no reciprocal share — the agent does all the avoiding.
-    const float invTimeHorizonObst = 1.0f / self.params.timeHorizonObst;
+    const float safeTimeHorizonObst = std::isfinite(self.params.timeHorizonObst)
+        ? std::max(self.params.timeHorizonObst, 1e-4f) : 1e-4f;
+    const float invTimeHorizonObst = 1.0f / safeTimeHorizonObst;
 
     gatherObstacleEdges_(i, scratch);
     for (const auto& [obstDistSq, edgeIdx] : scratch) {
@@ -528,7 +536,9 @@ bromath::Vec2 AvoidanceSim::solveAgent_(int i, float dt,
     // timeHorizon. u is the smallest change to the relative velocity that
     // exits the VO; a responsive neighbor takes half of it (reciprocity), a
     // non-responsive one takes none so we take it all.
-    const float invTimeHorizon = 1.0f / self.params.timeHorizon;
+    const float safeTimeHorizon = std::isfinite(self.params.timeHorizon)
+        ? std::max(self.params.timeHorizon, 1e-4f) : 1e-4f;
+    const float invTimeHorizon = 1.0f / safeTimeHorizon;
 
     gatherNeighbors_(i, scratch);
     for (const auto& [neighborDistSq, j] : scratch) {
@@ -576,7 +586,8 @@ bromath::Vec2 AvoidanceSim::solveAgent_(int i, float dt,
             }
         } else {
             // Already overlapping: get out within one time step.
-            const float invTimeStep = 1.0f / dt;
+            const float safeDt = std::isfinite(dt) ? std::max(dt, 1e-4f) : 1e-4f;
+            const float invTimeStep = 1.0f / safeDt;
             Vec2 w = relativeVelocity - invTimeStep * relativePosition;
             if (vlen2(w) <= kEps * kEps) {
                 // Coincident positions and velocities: pick a deterministic
@@ -680,7 +691,8 @@ bromath::Vec2 AvoidanceSim::solveAgent_(int i, float dt,
 }
 
 void AvoidanceSim::computeNewVelocities(float dt) {
-    if (dt <= 0.0f || agents_.empty()) return;
+    if (!std::isfinite(dt) || dt <= 0.0f || agents_.empty()) return;
+    const float safeDt = std::max(dt, 1e-4f);
     rebuildGrid_();
 
     std::vector<Vec2> newVelocities(agents_.size());
@@ -691,7 +703,7 @@ void AvoidanceSim::computeNewVelocities(float dt) {
         for (int64_t idx = b; idx < e; ++idx) {
             const size_t i = static_cast<size_t>(idx);
             newVelocities[i] =
-                agents_[i].responsive ? solveAgent_(static_cast<int>(i), dt, scratch)
+                agents_[i].responsive ? solveAgent_(static_cast<int>(i), safeDt, scratch)
                                       : agents_[i].velocity;
         }
     };

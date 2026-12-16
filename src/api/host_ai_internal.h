@@ -44,9 +44,40 @@ inline std::string gatedPath(std::string path, bool write) {
     namespace fs = std::filesystem;
     fs::path p(std::u8string(path.begin(), path.end()));
     std::error_code ec;
-    fs::path abs = fs::absolute(p, ec);
-    if (ec) abs = p;
-    const std::u8string u8 = abs.lexically_normal().u8string();
+    fs::path cur = fs::absolute(p, ec);
+    if (ec) cur = p;
+    for (int hop = 0; hop < 40; ++hop) {
+        fs::path resolved;
+        bool restarted = false;
+        for (auto it = cur.begin(); it != cur.end(); ++it) {
+            const fs::path& comp = *it;
+            if (comp == "." || comp.empty()) continue;
+            if (comp == "..") {
+                if (resolved.has_relative_path()) resolved = resolved.parent_path();
+                continue;
+            }
+            resolved /= comp;
+            if (!resolved.has_relative_path()) continue;
+            ec.clear();
+            const fs::file_status st = fs::symlink_status(resolved, ec);
+            if (!ec && fs::is_symlink(st)) {
+                const fs::path target = fs::read_symlink(resolved, ec);
+                if (!ec) {
+                    fs::path next = target.is_absolute() ? target : (resolved.parent_path() / target);
+                    ++it;
+                    for (; it != cur.end(); ++it) next /= *it;
+                    cur = std::move(next);
+                    restarted = true;
+                    break;
+                }
+            }
+        }
+        if (!restarted) {
+            cur = resolved.empty() ? cur : std::move(resolved);
+            break;
+        }
+    }
+    const std::u8string u8 = cur.lexically_normal().u8string();
     const std::string subject(u8.begin(), u8.end());
     if (std::string refused = ev::checkAccess(write ? ev::AccessKind::Write : ev::AccessKind::Read, subject);
         !refused.empty()) {
