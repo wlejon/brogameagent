@@ -80,7 +80,9 @@ const char* kSchemas =
 int main() {
     std::cout << "Running brogameagent access-gate test..." << std::endl;
     // Per-process: the test and its gcstress twin run at once.
-    const fs::path root = fs::temp_directory_path() / ("brogameagent_gate_" + std::to_string(std::random_device{}()));
+    // Rooted at the canonical temp directory: the gate is asked link-resolved
+    // paths (macOS's temp is under /var, a link to /private/var).
+    const fs::path root = fs::weakly_canonical(fs::temp_directory_path()) / ("brogameagent_gate_" + std::to_string(std::random_device{}()));
     const fs::path ok = root / "ok";
     const fs::path hidden = root / "hidden";
     std::error_code ec;
