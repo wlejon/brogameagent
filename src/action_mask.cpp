@@ -3,6 +3,7 @@
 #include "brogameagent/world.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <vector>
 
@@ -27,7 +28,12 @@ void build(const Agent& self, const World& world,
         enemies.push_back({dx * dx + dz * dz, a});
     }
     std::sort(enemies.begin(), enemies.end(),
-              [](const Scored& p, const Scored& q) { return p.d2 < q.d2; });
+              [](const Scored& p, const Scored& q) {
+                  const bool pNan = std::isnan(p.d2), qNan = std::isnan(q.d2);
+                  if (pNan != qNan) return !pNan;
+                  if (pNan) return false;
+                  return p.d2 < q.d2;
+              });
 
     float r = self.unit().attackRange;
     float r2 = r * r;

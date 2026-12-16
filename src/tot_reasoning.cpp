@@ -22,6 +22,10 @@ mcts::GenericEnv makeTotEnv(
     };
 
     env.step_fn = [&liveState, stepGen, maxDepth](int action) -> mcts::GenericStepResult {
+        if (!stepGen) {
+            liveState.done = true;
+            return mcts::GenericStepResult{0.0f, true};
+        }
         ThoughtStep step = stepGen(liveState.prompt, liveState.trajectory, action);
         liveState.trajectory.push_back(step);
         liveState.currentDepth++;
@@ -66,7 +70,7 @@ std::vector<ThoughtStep> searchTreeOfThoughts(
     liveState.done = false;
     liveState.cumulativeReward = 0.0f;
 
-    if (cfg.branchingFactor <= 0 || cfg.maxDepth <= 0) {
+    if (!stepGen || cfg.branchingFactor <= 0 || cfg.maxDepth <= 0) {
         return liveState.trajectory;
     }
 

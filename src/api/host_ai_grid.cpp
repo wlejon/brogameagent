@@ -595,8 +595,9 @@ void installAIGridCore(ObjectBuilder& gridNs) {
         if (a.empty() || !ev::isObject(a[0])) {
             return ev::throwTypeError("createFrameStack(opts): expected object");
         }
-        const int innerDim = getIntProp(a[0], "innerDim", 0);
-        const int k = getIntProp(a[0], "k", 1);
+        ev::Persistent opts(a[0]);
+        const int innerDim = getIntProp(opts.get(), "innerDim", 0);
+        const int k = getIntProp(opts.get(), "k", 1);
         if (innerDim <= 0 || k <= 0) {
             return ev::throwTypeError("createFrameStack: innerDim and k must be > 0");
         }
@@ -608,10 +609,11 @@ void installAIGridCore(ObjectBuilder& gridNs) {
     gridNs.def("createFailureTape", 1, [](Value, std::span<const Value> a) -> Value {
         grid::FailureTapeConfig cfg;
         if (!a.empty() && ev::isObject(a[0])) {
-            cfg.tape_depth = getCountProp(a[0], "tapeDepth", cfg.tape_depth);
-            cfg.ring_capacity = getCountProp(a[0], "ringCapacity", cfg.ring_capacity);
-            cfg.penalty = static_cast<float>(getDoubleProperty(a[0], "penalty", cfg.penalty));
-            cfg.floor = static_cast<float>(getDoubleProperty(a[0], "floor", cfg.floor));
+            ev::Persistent opts(a[0]);
+            cfg.tape_depth = getCountProp(opts.get(), "tapeDepth", cfg.tape_depth);
+            cfg.ring_capacity = getCountProp(opts.get(), "ringCapacity", cfg.ring_capacity);
+            cfg.penalty = static_cast<float>(getDoubleProperty(opts.get(), "penalty", cfg.penalty));
+            cfg.floor = static_cast<float>(getDoubleProperty(opts.get(), "floor", cfg.floor));
         }
         auto cell = std::make_unique<HostFailureTape>();
         cell->tape = std::make_unique<grid::FailureTape>(cfg);
@@ -622,12 +624,13 @@ void installAIGridCore(ObjectBuilder& gridNs) {
         grid::BestCropConfig cfg;
         uint64_t seed = 0xC0DE1234ULL;
         if (!a.empty() && ev::isObject(a[0])) {
-            cfg.capacity = getCountProp(a[0], "capacity", cfg.capacity);
+            ev::Persistent opts(a[0]);
+            cfg.capacity = getCountProp(opts.get(), "capacity", cfg.capacity);
             cfg.depth_bonus =
-                static_cast<float>(getDoubleProperty(a[0], "depthBonus", cfg.depth_bonus));
-            cfg.age_decay = static_cast<float>(getDoubleProperty(a[0], "ageDecay", cfg.age_decay));
-            cfg.seed_top_k = getCountProp(a[0], "seedTopK", cfg.seed_top_k);
-            seed = getU64Property(a[0], "seed", seed);
+                static_cast<float>(getDoubleProperty(opts.get(), "depthBonus", cfg.depth_bonus));
+            cfg.age_decay = static_cast<float>(getDoubleProperty(opts.get(), "ageDecay", cfg.age_decay));
+            cfg.seed_top_k = getCountProp(opts.get(), "seedTopK", cfg.seed_top_k);
+            seed = getU64Property(opts.get(), "seed", seed);
         }
         auto cell = std::make_unique<HostBestCrop>();
         cell->pool = std::make_unique<grid::BestCrop>(cfg);
@@ -649,8 +652,9 @@ void installAIGridCore(ObjectBuilder& gridNs) {
         float eps = 0.0f;
         int patience = 60;
         if (!a.empty() && ev::isObject(a[0])) {
-            eps = static_cast<float>(getDoubleProperty(a[0], "epsilon", 0.0));
-            patience = getCountProp(a[0], "patience", 60);
+            ev::Persistent opts(a[0]);
+            eps = static_cast<float>(getDoubleProperty(opts.get(), "epsilon", 0.0));
+            patience = getCountProp(opts.get(), "patience", 60);
         }
         auto cell = std::make_unique<HostStallDetector>();
         cell->det = std::make_unique<grid::StallDetector>(eps, patience);

@@ -333,12 +333,13 @@ void installAISim(ObjectBuilder& game) {
         if (a.empty()) return ev::throwTypeError("createSimulation(world)");
         auto* w = unwrapWorld(a[0]);
         if (!w) return ev::throwTypeError("createSimulation: invalid world");
+        ev::Persistent worldP(a[0]);
         auto cell = std::make_unique<HostSimulation>();
         cell->sim = std::make_unique<brogameagent::Simulation>(w->world);
         cell->world = w;
         cell->worldLife = w->life;
         ev::Persistent sim(g_simulationClass.createInstance(std::move(cell)));
-        sim.set(ev::setProperty(sim.get(), "_world", a[0]));
+        sim.set(ev::setProperty(sim.get(), "_world", worldP.get()));
         return sim.get();
     });
 

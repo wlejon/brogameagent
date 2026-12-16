@@ -304,6 +304,7 @@ CombatAction root_parallel_search(
 
     for (int i = 0; i < N; i++) {
         threads.emplace_back([&, i]() {
+            if (!worlds[i]) return;
             Agent* hero = worlds[i]->findById(hero_id);
             if (!hero) return;
             engines[i].search(*worlds[i], *hero);
@@ -368,6 +369,7 @@ DecoupledMcts::Joint root_parallel_search_decoupled(
 
     for (int i = 0; i < N; i++) {
         threads.emplace_back([&, i]() {
+            if (!worlds[i]) return;
             Agent* hero = worlds[i]->findById(hero_id);
             Agent* opp  = worlds[i]->findById(opp_id);
             if (!hero || !opp) return;

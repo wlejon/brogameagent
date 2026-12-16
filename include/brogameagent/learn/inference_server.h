@@ -8,6 +8,7 @@
 
 #include "brogameagent/learn/batched_net.h"
 
+#include <atomic>
 #include <condition_variable>
 #include <future>
 #include <memory>
@@ -51,7 +52,7 @@ public:
     // Async variant. The future is satisfied when the request's batch runs.
     std::future<EvalResult> evaluate_async(const std::vector<float>& obs);
 
-    int batches_run() const { return batches_run_; }
+    int batches_run() const { return batches_run_.load(std::memory_order_acquire); }
 
 private:
     struct Pending {
@@ -73,7 +74,7 @@ private:
     bool stop_ = false;
 
     std::thread worker_;
-    int batches_run_ = 0;
+    std::atomic<int> batches_run_{0};
 };
 
 } // namespace brogameagent::learn

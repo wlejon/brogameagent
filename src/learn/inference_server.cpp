@@ -152,7 +152,7 @@ void BatchedInferenceServer::worker_loop_() {
                 r.value = host_values.ptr()[b];
                 batch[b]->promise.set_value(std::move(r));
             }
-            ++batches_run_;
+            batches_run_.fetch_add(1, std::memory_order_release);
         } catch (...) {
             auto eptr = std::current_exception();
             for (int b = 0; b < B; ++b) {

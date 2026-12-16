@@ -1,6 +1,7 @@
 #include "brogameagent/replay_reader.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -208,6 +209,9 @@ std::vector<ReplayReader::DamageSummary> ReplayReader::damageSummary() const {
     out.reserve(agg.size());
     for (auto& kv : agg) out.push_back(kv.second);
     std::sort(out.begin(), out.end(), [](const DamageSummary& a, const DamageSummary& b) {
+        const bool aNan = std::isnan(a.totalDamage), bNan = std::isnan(b.totalDamage);
+        if (aNan != bNan) return !aNan;
+        if (aNan) return false;
         return a.totalDamage > b.totalDamage;
     });
     return out;

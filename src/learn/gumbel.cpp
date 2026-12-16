@@ -37,11 +37,11 @@ std::vector<float> GumbelNoisePrior::score(
     auto base = inner_->score(self, world, actions);
     std::vector<float> out(base.size(), 0.0f);
     for (size_t i = 0; i < base.size(); ++i) {
-        const float w = std::max(base[i], 1e-6f);
+        const float w = (std::isfinite(base[i]) && base[i] > 1e-6f) ? base[i] : 1e-6f;
         const float logit = std::log(w);
         const float noise = gumbel01(rng_state_) * scale_;
-        // Undo log → exp so the engine's sum-normalisation handles it.
-        out[i] = std::exp(logit + noise);
+        const float v = std::exp(logit + noise);
+        out[i] = std::isfinite(v) ? v : 0.0f;
     }
     return out;
 }
@@ -70,17 +70,20 @@ void gumbel_improved_policy(
     scores.reserve(root.children.size());
     float maxl = -1e30f;
     for (const auto& c : root.children) {
-        const float l = std::log(1.0f + static_cast<float>(c->visits)) + c->mean();
+        const float m = c->mean();
+        const float l = std::log(1.0f + static_cast<float>(c->visits)) + (std::isfinite(m) ? m : 0.0f);
         int mi = static_cast<int>(c->action.move_dir);
         if (mi < 0 || mi >= N_MOVE) mi = 0;
-        const int ai = (c->action.attack_slot < 0)  ? (N_ATK - 1) : c->action.attack_slot;
-        const int bi = (c->action.ability_slot < 0) ? (N_AB  - 1) : c->action.ability_slot;
+        int ai = (c->action.attack_slot < 0)  ? (N_ATK - 1) : c->action.attack_slot;
+        int bi = (c->action.ability_slot < 0) ? (N_AB  - 1) : c->action.ability_slot;
+        if (ai < 0 || ai >= N_ATK) ai = N_ATK - 1;
+        if (bi < 0 || bi >= N_AB)  bi = N_AB  - 1;
         scores.push_back({l, mi, ai, bi});
         if (l > maxl) maxl = l;
     }
     float total = 0.0f;
     for (auto& s : scores) { s.logit = std::exp(s.logit - maxl); total += s.logit; }
-    if (total <= 0.0f) return;
+    if (!(total > 0.0f) || !std::isfinite(total)) return;
     const float inv = 1.0f / total;
     for (const auto& s : scores) {
         const float w = s.logit * inv;

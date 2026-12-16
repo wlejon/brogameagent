@@ -75,10 +75,14 @@ void build(const Agent& self, const World& world, float* out) {
         if (a->unit().teamId == u.teamId) allies.push_back({d2, a});
         else                              enemies.push_back({d2, a});
     }
-    std::sort(enemies.begin(), enemies.end(),
-              [](const Scored& p, const Scored& q) { return p.d2 < q.d2; });
-    std::sort(allies.begin(), allies.end(),
-              [](const Scored& p, const Scored& q) { return p.d2 < q.d2; });
+    auto cmpScored = [](const Scored& p, const Scored& q) {
+        const bool pNan = std::isnan(p.d2), qNan = std::isnan(q.d2);
+        if (pNan != qNan) return !pNan;
+        if (pNan) return false;
+        return p.d2 < q.d2;
+    };
+    std::sort(enemies.begin(), enemies.end(), cmpScored);
+    std::sort(allies.begin(), allies.end(), cmpScored);
 
     // --- Enemy block ---
     for (int k = 0; k < K_ENEMIES; k++) {

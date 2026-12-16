@@ -133,12 +133,13 @@ private:
 Value jsRegisterCapability(Value, std::span<const Value> a) {
     if (a.size() < 2 || !ev::isString(a[0]) || !ev::isObject(a[1]))
         return ev::throwTypeError("registerCapability(name, spec)");
+    ev::Persistent spec(a[1]);
     const std::string name = ev::toUtf8(a[0]);
     if (name.empty()) return ev::throwTypeError("registerCapability: name must not be empty");
 
     static const char* const kMethods[] = {"gate", "start", "advance", "cancel"};
     for (const char* m : kMethods) {
-        Value v = ev::getProperty(a[1], m);
+        Value v = ev::getProperty(spec.get(), m);
         if (!ev::isUndefined(v) && !ev::isNull(v) && !ev::isFunction(v))
             return ev::throwTypeError(std::string("registerCapability: spec.") + m +
                                       " must be a function");
@@ -146,7 +147,7 @@ Value jsRegisterCapability(Value, std::span<const Value> a) {
 
     CapRegistry& reg = registry();
     int id = -1;
-    Value idVal = ev::getProperty(a[1], "id");
+    Value idVal = ev::getProperty(spec.get(), "id");
     if (!ev::isUndefined(idVal) && !ev::isNull(idVal)) {
         if (!ev::isNumber(idVal)) return ev::throwTypeError("registerCapability: spec.id must be a number");
         const double d = ev::toDouble(idVal);
@@ -165,7 +166,7 @@ Value jsRegisterCapability(Value, std::span<const Value> a) {
         id = reg.nextId++;
     }
 
-    reg.specs->set(ev::setProperty(reg.specs->get(), name, a[1]));
+    reg.specs->set(ev::setProperty(reg.specs->get(), name, spec.get()));
     reg.ids[name] = id;
     return ev::fromDouble(id);
 }

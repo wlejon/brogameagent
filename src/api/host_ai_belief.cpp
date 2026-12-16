@@ -246,8 +246,9 @@ void ensureAIBeliefClassesInstalled() {
             bromath::Vec2 pos{};
             const bromath::Vec2* posPtr = nullptr;
             if (a.size() >= 3 && ev::isObject(a[2])) {
-                pos.x = static_cast<float>(getDoubleProperty(a[2], "x", 0));
-                pos.y = static_cast<float>(getDoubleProperty(a[2], "z", 0));
+                ev::Persistent posP(a[2]);
+                pos.x = static_cast<float>(getDoubleProperty(posP.get(), "x", 0));
+                pos.y = static_cast<float>(getDoubleProperty(posP.get(), "z", 0));
                 posPtr = &pos;
             }
             h->b->register_enemy(i32At(a, 0, "registerEnemy: id"), static_cast<float>(numAt(a, 1)), posPtr);

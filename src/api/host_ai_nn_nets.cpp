@@ -280,11 +280,44 @@ void decorateHeroNetTx(ObjectBuilder& b) {
     });
     b.def("adamStep", 5, [](Value self, std::span<const Value> a) -> Value {
         auto* d = unwrapHeroNetTx(self);
-        if (d && d->net) {
-            d->net->adam_step(static_cast<float>(numAt(a, 0)), static_cast<float>(numAt(a, 1)),
-                              static_cast<float>(numAt(a, 2)), static_cast<float>(numAt(a, 3)),
-                              dimAt(a, 4, "adamStep: t"));
+        if (!d || !d->net) return ev::undefined();
+        float lr = 1e-3f;
+        float beta1 = 0.9f;
+        float beta2 = 0.999f;
+        float eps = 1e-8f;
+        int step = 1;
+        if (!a.empty() && ev::isObject(a[0])) {
+            ev::Persistent opts(a[0]);
+            auto readOpt = [&](const char* key, float def) -> float {
+                Value v = ev::getProperty(opts.get(), key);
+                if (ev::isUndefined(v) || ev::isNull(v)) return def;
+                return ev::isNumber(v) ? static_cast<float>(ev::toDouble(v))
+                                       : std::numeric_limits<float>::quiet_NaN();
+            };
+            lr = readOpt("lr", 1e-3f);
+            beta1 = readOpt("beta1", 0.9f);
+            beta2 = readOpt("beta2", 0.999f);
+            eps = readOpt("eps", 1e-8f);
+            Value sv = ev::getProperty(opts.get(), "step");
+            if (!ev::isUndefined(sv) && !ev::isNull(sv)) {
+                step = getIntProp(opts.get(), "step", 1);
+            } else {
+                step = getIntProp(opts.get(), "t", 1);
+            }
+        } else {
+            lr = static_cast<float>(numAt(a, 0));
+            beta1 = a.size() > 1 ? static_cast<float>(numAt(a, 1)) : 0.9f;
+            beta2 = a.size() > 2 ? static_cast<float>(numAt(a, 2)) : 0.999f;
+            eps = a.size() > 3 ? static_cast<float>(numAt(a, 3)) : 1e-8f;
+            step = a.size() > 4 ? dimAt(a, 4, "adamStep: t") : 1;
         }
+        if (step < 1) return ev::throwRangeError("adamStep: step must be >= 1");
+        if (!std::isfinite(lr) || !std::isfinite(beta1) || !std::isfinite(beta2) ||
+            !std::isfinite(eps) || beta1 < 0.0f || beta1 >= 1.0f ||
+            beta2 < 0.0f || beta2 >= 1.0f || eps < 0.0f) {
+            return ev::throwRangeError("adamStep: invalid hyperparameters");
+        }
+        d->net->adam_step(lr, beta1, beta2, eps, step);
         return ev::undefined();
     });
     b.def("to", 1, [](Value self, std::span<const Value> a) -> Value {

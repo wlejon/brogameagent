@@ -184,13 +184,13 @@ void decorateDeepSets(ObjectBuilder& b) {
         auto* d = unwrapDeepSets(self);
         if (!d) return ev::throwTypeError("DeepSetsEncoder.init: bad receiver");
         nn::DeepSetsEncoder::Config cfg{};
-        // a[0] is a rooted slot, current across the first read's allocation;
-        // a local copy of it would not be.
+        ev::Persistent seedP(argAt(a, 1));
         if (!a.empty() && ev::isObject(a[0])) {
-            cfg.hidden = getCountProp(a[0], "hidden", cfg.hidden);
-            cfg.embed_dim = getCountProp(a[0], "embedDim", cfg.embed_dim);
+            ev::Persistent opts(a[0]);
+            cfg.hidden = getCountProp(opts.get(), "hidden", cfg.hidden);
+            cfg.embed_dim = getCountProp(opts.get(), "embedDim", cfg.embed_dim);
         }
-        uint64_t s = readSeedArg(argAt(a, 1), kDefaultSeed);
+        uint64_t s = readSeedArg(seedP.get(), kDefaultSeed);
         d->e.init(cfg, s);
         return makeBigIntValue(s);
     });
@@ -397,13 +397,13 @@ void installAINnCircuits(ObjectBuilder& nnNs) {
     nnNs.def("createDeepSetsEncoder", 2, [](Value, std::span<const Value> a) -> Value {
         auto cell = std::make_unique<HostDeepSets>();
         nn::DeepSetsEncoder::Config cfg{};
-        // a[0] is a rooted slot, current across the first read's allocation;
-        // a local copy of it would not be.
+        ev::Persistent seedP(a.size() >= 2 ? a[1] : ev::undefined());
         if (!a.empty() && ev::isObject(a[0])) {
-            cfg.hidden = getCountProp(a[0], "hidden", cfg.hidden);
-            cfg.embed_dim = getCountProp(a[0], "embedDim", cfg.embed_dim);
+            ev::Persistent opts(a[0]);
+            cfg.hidden = getCountProp(opts.get(), "hidden", cfg.hidden);
+            cfg.embed_dim = getCountProp(opts.get(), "embedDim", cfg.embed_dim);
         }
-        uint64_t s = a.size() >= 2 ? readSeedArg(a[1], kDefaultSeed) : kDefaultSeed;
+        uint64_t s = readSeedArg(seedP.get(), kDefaultSeed);
         cell->e.init(cfg, s);
         return g_deepSetsClass.createInstance(std::move(cell));
     });

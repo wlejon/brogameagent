@@ -403,8 +403,9 @@ void installAILearnGeneric(ObjectBuilder& learnNs) {
         }
         learn::BatchedInferenceServer::Config cfg{};
         if (a.size() >= 2 && ev::isObject(a[1])) {
-            cfg.max_batch_size = getCountProp(a[1], "maxBatchSize", cfg.max_batch_size);
-            cfg.max_wait_micros = getCountProp(a[1], "maxWaitMicros", cfg.max_wait_micros);
+            ev::Persistent opts(a[1]);
+            cfg.max_batch_size = getCountProp(opts.get(), "maxBatchSize", cfg.max_batch_size);
+            cfg.max_wait_micros = getCountProp(opts.get(), "maxWaitMicros", cfg.max_wait_micros);
         }
         auto cell = std::make_unique<HostInferenceServer>();
         cell->netRef = net;

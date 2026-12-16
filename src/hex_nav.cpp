@@ -19,7 +19,7 @@ const int HexNav::STEP[2][6][2] = {
     {{1, 0}, {1, -1}, {0, -1}, {-1, 0}, {0, 1}, {1, 1}}      // odd rows
 };
 
-HexNav::HexNav(int size) : size_(size < 1 ? 1 : size) {
+HexNav::HexNav(int size) : size_(std::clamp(size, 1, 4096)) {
     const size_t n = static_cast<size_t>(size_) * static_cast<size_t>(size_);
     cost_.assign(n, kInfF);
     parent_.assign(n, -1);
@@ -85,8 +85,9 @@ const std::vector<uint8_t>& HexNav::buildClearance(const std::string& id, int ra
 
     // Cube offsets of the radius-r disk.
     std::vector<std::pair<int, int>> disk;
-    if (radius < 0) radius = 0;
-    disk.reserve(static_cast<size_t>(3 * radius * (radius + 1) + 1));
+    radius = std::clamp(radius, 0, size_);
+    disk.reserve(static_cast<size_t>(3ULL * static_cast<uint64_t>(radius) *
+                                     static_cast<uint64_t>(radius + 1) + 1ULL));
     for (int dq = -radius; dq <= radius; dq++) {
         const int lo = std::max(-radius, -dq - radius), hi = std::min(radius, -dq + radius);
         for (int dr = lo; dr <= hi; dr++) disk.emplace_back(dq, dr);

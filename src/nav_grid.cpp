@@ -8,12 +8,30 @@
 namespace brogameagent {
 
 NavGrid::NavGrid(float minX, float minZ, float maxX, float maxZ, float cellSize)
-    : minX_(minX), minZ_(minZ), maxX_(maxX), maxZ_(maxZ), cellSize_(cellSize)
+    : minX_(std::isfinite(minX) ? minX : 0.0f),
+      minZ_(std::isfinite(minZ) ? minZ : 0.0f),
+      maxX_(std::isfinite(maxX) ? maxX : 0.0f),
+      maxZ_(std::isfinite(maxZ) ? maxZ : 0.0f),
+      cellSize_((std::isfinite(cellSize) && cellSize > 0.0f) ? cellSize : 1.0f)
 {
-    width_  = static_cast<int>(std::ceil((maxX - minX) / cellSize));
-    height_ = static_cast<int>(std::ceil((maxZ - minZ) / cellSize));
-    grid_.assign(width_ * height_, 0); // all walkable
-    cost_.assign(width_ * height_, 1.0f);
+    constexpr int kMaxDim = 4096;
+    constexpr size_t kMaxCells = 4u * 1024u * 1024u;
+    const double spanX = static_cast<double>(maxX_) - static_cast<double>(minX_);
+    const double spanZ = static_cast<double>(maxZ_) - static_cast<double>(minZ_);
+    const double rawW = (spanX > 0.0) ? std::ceil(spanX / static_cast<double>(cellSize_)) : 1.0;
+    const double rawH = (spanZ > 0.0) ? std::ceil(spanZ / static_cast<double>(cellSize_)) : 1.0;
+    width_ = (std::isfinite(rawW) && rawW >= 1.0)
+        ? static_cast<int>(std::min<double>(rawW, static_cast<double>(kMaxDim)))
+        : 1;
+    height_ = (std::isfinite(rawH) && rawH >= 1.0)
+        ? static_cast<int>(std::min<double>(rawH, static_cast<double>(kMaxDim)))
+        : 1;
+    if (static_cast<size_t>(width_) * static_cast<size_t>(height_) > kMaxCells) {
+        height_ = static_cast<int>(std::max<size_t>(1, kMaxCells / static_cast<size_t>(width_)));
+    }
+    const size_t total = static_cast<size_t>(width_) * static_cast<size_t>(height_);
+    grid_.assign(total, 0); // all walkable
+    cost_.assign(total, 1.0f);
 }
 
 void NavGrid::addObstacle(const AABB& box, float padding) {
@@ -91,6 +109,7 @@ float NavGrid::cellCost(float x, float z) const {
 bool NavGrid::hasGridLOS(bromath::Vec2 from, bromath::Vec2 to) const {
     int x0 = toGridX(from.x), z0 = toGridZ(from.y);
     int x1 = toGridX(to.x),   z1 = toGridZ(to.y);
+    if (!inBounds(x0, z0) || !inBounds(x1, z1)) return false;
 
     int dx = std::abs(x1 - x0), dz = std::abs(z1 - z0);
     int sx = (x0 < x1) ? 1 : -1;
@@ -249,6 +268,8 @@ std::vector<bromath::Vec2> NavGrid::smoothPath(const std::vector<bromath::Vec2>&
     auto lineMaxCost = [&](bromath::Vec2 from, bromath::Vec2 to) {
         int x0 = toGridX(from.x), z0 = toGridZ(from.y);
         const int x1 = toGridX(to.x), z1 = toGridZ(to.y);
+        if (!inBounds(x0, z0) || !inBounds(x1, z1))
+            return std::numeric_limits<float>::infinity();
         const int dx = std::abs(x1 - x0), dz = std::abs(z1 - z0);
         const int sx = (x0 < x1) ? 1 : -1, sz = (z0 < z1) ? 1 : -1;
         int err = dx - dz;

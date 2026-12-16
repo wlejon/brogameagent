@@ -39,16 +39,19 @@ namespace {
 // Marsaglia–Tsang Gamma(α, 1) sampler. Used for Dirichlet root noise.
 // Recursive boost identity handles α<1 by sampling Gamma(α+1) · U^(1/α).
 float sample_gamma(std::mt19937_64& rng, float alpha) {
+    if (!std::isfinite(alpha) || !(alpha > 0.0f)) return 1.0f;
+    if (alpha < 1e-4f) alpha = 1e-4f;
     if (alpha < 1.0f) {
         std::uniform_real_distribution<float> u01(1e-12f, 1.0f);
-        return sample_gamma(rng, alpha + 1.0f)
-             * std::pow(u01(rng), 1.0f / alpha);
+        const float g = sample_gamma(rng, alpha + 1.0f)
+                      * std::pow(u01(rng), 1.0f / alpha);
+        return std::isfinite(g) ? g : 0.0f;
     }
     const float d = alpha - 1.0f / 3.0f;
     const float c = 1.0f / std::sqrt(9.0f * d);
     std::normal_distribution<float>       normal(0.0f, 1.0f);
     std::uniform_real_distribution<float> u01(0.0f, 1.0f);
-    for (;;) {
+    for (int iter = 0; iter < 10000; ++iter) {
         float x;
         float v;
         do {
@@ -58,8 +61,9 @@ float sample_gamma(std::mt19937_64& rng, float alpha) {
         v = v * v * v;
         const float u = u01(rng);
         if (u < 1.0f - 0.0331f * x * x * x * x) return d * v;
-        if (std::log(u) < 0.5f * x * x + d * (1.0f - v + std::log(v))) return d * v;
+        if (u > 0.0f && std::log(u) < 0.5f * x * x + d * (1.0f - v + std::log(v))) return d * v;
     }
+    return d;
 }
 
 // Symmetric Dirichlet(α) over a subset of legal action indices. Output is
@@ -88,11 +92,13 @@ std::vector<float> sample_dirichlet(std::mt19937_64& rng,
 int pick_action(const GenericMcts::Node& node, float c_puct) {
     const float sqrt_parent =
         std::sqrt(static_cast<float>(std::max(1, node.visits)));
-    int   best_a     = -1;
-    float best_score = -std::numeric_limits<float>::infinity();
+    int   best_a      = -1;
+    int   first_legal = -1;
+    float best_score  = -std::numeric_limits<float>::infinity();
     const int n = static_cast<int>(node.legal.size());
     for (int a = 0; a < n; ++a) {
         if (!node.legal[a]) continue;
+        if (first_legal < 0) first_legal = a;
         const int   Na = node.N[a];
         const float Q  = Na > 0
             ? node.W[a] / static_cast<float>(Na)
@@ -100,12 +106,12 @@ int pick_action(const GenericMcts::Node& node, float c_puct) {
         const float U = c_puct * node.P[a] * sqrt_parent
                       / (1.0f + static_cast<float>(Na));
         const float s = Q + U;
-        if (s > best_score) {
+        if (std::isfinite(s) && s > best_score) {
             best_score = s;
             best_a     = a;
         }
     }
-    return best_a;
+    return best_a >= 0 ? best_a : first_legal;
 }
 
 } // namespace
@@ -138,6 +144,7 @@ void GenericMcts::advance_root(int action) {
 }
 
 std::vector<float> GenericMcts::root_visits() const {
+    if (env_.num_actions <= 0) return {};
     std::vector<float> out(static_cast<size_t>(env_.num_actions), 0.0f);
     if (!root_) return out;
     float s = 0.0f;
@@ -153,7 +160,10 @@ std::vector<float> GenericMcts::root_visits() const {
 
 int GenericMcts::search() {
     const int num_actions = env_.num_actions;
-    if (num_actions <= 0) return -1;
+    if (num_actions <= 0 || !env_.snapshot_fn || !env_.restore_fn ||
+        !env_.step_fn || !env_.legal_actions_fn) {
+        return -1;
+    }
 
     if (!root_) {
         root_ = std::make_unique<Node>();
@@ -163,34 +173,37 @@ int GenericMcts::search() {
 
     auto expand = [&](Node& node) {
         const auto legal = env_.legal_actions_fn();
+        std::vector<int> valid_legal;
+        valid_legal.reserve(legal.size());
         for (int a : legal) {
-            if (a >= 0 && a < num_actions) {
+            if (a >= 0 && a < num_actions && !node.legal[static_cast<size_t>(a)]) {
                 node.legal[static_cast<size_t>(a)] = 1;
+                valid_legal.push_back(a);
             }
         }
-        if (prior_fn_) {
+        if (prior_fn_ && env_.observe_fn) {
             const auto obs   = env_.observe_fn();
-            const auto probs = prior_fn_(obs, legal);
+            const auto probs = prior_fn_(obs, valid_legal);
             float s = 0.0f;
-            for (int a = 0; a < num_actions; ++a) {
-                if (!node.legal[a]) continue;
-                const float p = (a < static_cast<int>(probs.size()))
-                    ? std::max(0.0f, probs[static_cast<size_t>(a)])
+            for (int a : valid_legal) {
+                const float raw = (a < static_cast<int>(probs.size()))
+                    ? probs[static_cast<size_t>(a)]
                     : 0.0f;
-                node.P[a]  = p;
-                s         += p;
+                const float p = (std::isfinite(raw) && raw > 0.0f) ? raw : 0.0f;
+                node.P[static_cast<size_t>(a)] = p;
+                s += p;
             }
-            if (s > 0.0f) {
-                for (int a = 0; a < num_actions; ++a) node.P[a] /= s;
-            } else if (!legal.empty()) {
-                // Net produced all zeros over the legal set — fall back to
+            if (s > 0.0f && std::isfinite(s)) {
+                for (int a : valid_legal) node.P[static_cast<size_t>(a)] /= s;
+            } else if (!valid_legal.empty()) {
+                // Net produced all zeros / non-finite over the legal set — fall back to
                 // uniform so PUCT still has signal.
-                const float u = 1.0f / static_cast<float>(legal.size());
-                for (int a : legal) node.P[static_cast<size_t>(a)] = u;
+                const float u = 1.0f / static_cast<float>(valid_legal.size());
+                for (int a : valid_legal) node.P[static_cast<size_t>(a)] = u;
             }
-        } else if (!legal.empty()) {
-            const float u = 1.0f / static_cast<float>(legal.size());
-            for (int a : legal) node.P[static_cast<size_t>(a)] = u;
+        } else if (!valid_legal.empty()) {
+            const float u = 1.0f / static_cast<float>(valid_legal.size());
+            for (int a : valid_legal) node.P[static_cast<size_t>(a)] = u;
         }
         node.expanded = true;
     };
@@ -290,9 +303,10 @@ int GenericMcts::search() {
         float leaf_value = 0.0f;
         if (!node->terminal) {
             if (!node->expanded) expand(*node);
-            leaf_value = value_fn_
+            leaf_value = (value_fn_ && env_.observe_fn)
                 ? value_fn_(env_.observe_fn())
                 : random_rollout();
+            if (!std::isfinite(leaf_value)) leaf_value = 0.0f;
         }
 
         // Backup. Each edge contributes its r(s, a); the leaf value is
@@ -303,7 +317,10 @@ int GenericMcts::search() {
             Node*       parent = i->parent;
             const int   a      = i->action;
             const Node* child  = parent->children[static_cast<size_t>(a)].get();
-            g = child->reward_from_parent + cfg_.gamma * g;
+            const float r = std::isfinite(child->reward_from_parent)
+                ? child->reward_from_parent : 0.0f;
+            g = r + cfg_.gamma * g;
+            if (!std::isfinite(g)) g = 0.0f;
             parent->N[static_cast<size_t>(a)] += 1;
             parent->W[static_cast<size_t>(a)] += g;
             parent->visits                    += 1;
@@ -316,6 +333,7 @@ int GenericMcts::search() {
     int best_a = -1;
     int best_n = -1;
     for (int a = 0; a < num_actions; ++a) {
+        if (!root.legal[static_cast<size_t>(a)]) continue;
         if (root.N[static_cast<size_t>(a)] > best_n) {
             best_n = root.N[static_cast<size_t>(a)];
             best_a = a;

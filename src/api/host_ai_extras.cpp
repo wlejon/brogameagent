@@ -229,16 +229,15 @@ void ensureAIExtrasClassesInstalled() {
             auto* vs = unwrapVecSim(self);
             if (!vs || !vs->sim || a.size() < 2) return ev::undefined();
             int agentId = i32At(a, 0, "applyActions: agentId");
-            // a[1] is a rooted slot and is re-read each time; a local copy
-            // would be stale after the first getProperty.
             if (!ev::isObject(a[1])) return ev::throwTypeError("applyActions: actions must be an array");
+            ev::Persistent arrP(a[1]);
             int N = vs->sim->numEnvs();
             std::vector<brogameagent::AgentAction> acts(static_cast<size_t>(N));
-            Value lenV = ev::getProperty(a[1], "length");
+            Value lenV = ev::getProperty(arrP.get(), "length");
             const int n = static_cast<int>(std::min<uint32_t>(toLength(lenV),
                                                               static_cast<uint32_t>(N)));
             for (int i = 0; i < n; i++) {
-                Value e = ev::getElement(a[1], static_cast<uint32_t>(i));
+                Value e = ev::getElement(arrP.get(), static_cast<uint32_t>(i));
                 if (ev::isObject(e)) acts[i] = parseAgentAction(e);
             }
             vs->sim->applyActions(agentId, acts.data());

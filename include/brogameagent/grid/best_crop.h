@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <any>
+#include <cmath>
 #include <cstdint>
 #include <random>
 #include <vector>
@@ -117,8 +118,12 @@ private:
         std::vector<int> idx(entries_.size());
         for (size_t i = 0; i < entries_.size(); ++i) idx[i] = static_cast<int>(i);
         std::sort(idx.begin(), idx.end(), [this](int a, int b) {
-            return effective_score(static_cast<size_t>(a))
-                 > effective_score(static_cast<size_t>(b));
+            const float sa = effective_score(static_cast<size_t>(a));
+            const float sb = effective_score(static_cast<size_t>(b));
+            const bool aNan = std::isnan(sa), bNan = std::isnan(sb);
+            if (aNan != bNan) return !aNan;
+            if (aNan) return false;
+            return sa > sb;
         });
         return idx;
     }

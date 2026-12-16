@@ -70,17 +70,15 @@ void GridTrainer::warmup_with(const std::vector<learn::GenericSituation>& sits) 
 }
 
 void GridTrainer::start() {
-    if (running_.load()) return;
+    if (running_.exchange(true, std::memory_order_acq_rel)) return;
     stop_flag_.store(false, std::memory_order_release);
-    running_.store(true, std::memory_order_release);
     loop_thread_ = std::thread([this] { run_loop(); });
 }
 
 void GridTrainer::stop() {
-    if (!running_.load()) return;
+    if (!running_.exchange(false, std::memory_order_acq_rel)) return;
     stop_flag_.store(true, std::memory_order_release);
     if (loop_thread_.joinable()) loop_thread_.join();
-    running_.store(false, std::memory_order_release);
 }
 
 void GridTrainer::run_loop() {
@@ -210,14 +208,20 @@ void GridTrainer::emit(GridEvent e) {
     if (ev_cb_) ev_cb_(e);
     // Spin briefly to acquire the events lock; the only contention is
     // between this thread and a polling caller, both very short.
-    bool expected = false;
-    while (!events_lock_.compare_exchange_weak(expected, true,
+    struct SpinGuard {
+        std::atomic<bool>& lock;
+        explicit SpinGuard(std::atomic<bool>& l) : lock(l) {
+            bool expected = false;
+            while (!lock.compare_exchange_weak(expected, true,
                                                std::memory_order_acquire,
                                                std::memory_order_relaxed)) {
-        expected = false;
-    }
+                expected = false;
+            }
+        }
+        ~SpinGuard() { lock.store(false, std::memory_order_release); }
+    };
+    SpinGuard guard(events_lock_);
     events_.push_back(std::move(e));
-    events_lock_.store(false, std::memory_order_release);
 }
 
 std::vector<GridEvent> GridTrainer::poll_events() {

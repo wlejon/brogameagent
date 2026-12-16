@@ -182,7 +182,12 @@ std::vector<Agent*> World::enemiesInRange(const Agent& self, float range) const 
         if (d2 <= r2) scored.push_back({d2, a});
     }
     std::sort(scored.begin(), scored.end(),
-              [](const auto& p, const auto& q) { return p.first < q.first; });
+              [](const auto& p, const auto& q) {
+                  const bool pNan = std::isnan(p.first), qNan = std::isnan(q.first);
+                  if (pNan != qNan) return !pNan;
+                  if (pNan) return false;
+                  return p.first < q.first;
+              });
     std::vector<Agent*> out;
     out.reserve(scored.size());
     for (auto& p : scored) out.push_back(p.second);
