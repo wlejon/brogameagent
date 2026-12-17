@@ -328,7 +328,7 @@ TEST(best_crop_age_decay_demotes_old_entries) {
 
 TEST(best_crop_seed_returns_snapshot_and_prefix) {
     using namespace brogameagent::grid;
-    BestCrop pool({});
+    BestCrop pool(BestCropConfig{});
     pool.push(std::any{int{42}}, {1, 2, 3}, /*score*/ 9.0f, 3);
     std::mt19937_64 rng(0xC0DEull);
     auto seed = pool.seed(rng);
@@ -340,7 +340,7 @@ TEST(best_crop_seed_returns_snapshot_and_prefix) {
 
 TEST(best_crop_seed_empty_pool_is_default) {
     using namespace brogameagent::grid;
-    BestCrop pool({});
+    BestCrop pool(BestCropConfig{});
     std::mt19937_64 rng(1);
     auto seed = pool.seed(rng);
     CHECK(!seed.snapshot.has_value());
@@ -637,6 +637,40 @@ TEST(harness_episode_ingest_routes_to_best_and_failure_tape) {
     int eps = 0;
     for (auto& e : evs) if (e.kind == GridEvent::Kind::EpisodeIngested) ++eps;
     CHECK(eps == 2);
+}
+
+// While the loop thread runs it owns the buffer: a warmup then goes through
+// the ring (it used to push into the buffer the thread was sampling), and a
+// synchronous tick does nothing rather than race the thread's training.
+TEST(harness_warmup_and_step_sync_while_running_do_not_race) {
+    using namespace brogameagent::grid;
+    GridTrainerConfig cfg;
+    cfg.net.in_dim = 2; cfg.net.hidden = {4}; cfg.net.value_hidden = 4;
+    cfg.net.num_actions = 2;
+    cfg.trainer.batch = 2;
+    cfg.steps_per_tick = 1;
+    GridTrainer h(std::move(cfg));
+    auto sit = [] {
+        learn::GenericSituation s;
+        s.obs = {0.0f, 1.0f};
+        s.policy_target = {1.0f, 0.0f};
+        s.action_mask = {1.0f, 1.0f};
+        s.value_target = 0.0f;
+        return s;
+    };
+    h.warmup_with({sit(), sit(), sit(), sit()});
+    h.start();
+    for (int round = 0; round < 50; ++round) {
+        std::vector<learn::GenericSituation> batch(64, sit());
+        h.warmup_with(batch);
+        h.step_sync(4);
+    }
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < deadline && h.stats().total_steps == 0)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    h.stop();
+    CHECK(h.stats().total_steps > 0);
+    CHECK(!h.running());
 }
 
 TEST(harness_async_thread_runs_and_stops_clean) {

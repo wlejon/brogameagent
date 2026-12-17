@@ -699,6 +699,13 @@ const char* kGridRecording = R"JS(
         const events = trainer.pollEvents();
         if (!Array.isArray(events)) return "pollEvents is not an array";
 
+        // While its thread runs, a synchronous step is refused, not raced.
+        trainer.start();
+        let refused = false;
+        try { trainer.stepSync(1); } catch (e) { refused = /running/.test(String(e && e.message)); }
+        trainer.stop();
+        if (!refused) return "stepSync while running should throw";
+
         return "SUCCESS";
     })()
 )JS";

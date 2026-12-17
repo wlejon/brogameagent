@@ -65,6 +65,13 @@ void GridTrainer::ingest_episode(EpisodeSummary e) {
 }
 
 void GridTrainer::warmup_with(const std::vector<learn::GenericSituation>& sits) {
+    // buffer_ is the loop thread's while running (train_step samples it, and a
+    // push may reallocate it): a warmup then goes through the ring, as any
+    // producer's situation does, rather than racing it.
+    if (running()) {
+        for (const auto& s : sits) ingest_situation(s);
+        return;
+    }
     for (const auto& s : sits) buffer_.push(s);
     publish_stats();
 }
@@ -98,6 +105,9 @@ void GridTrainer::run_loop() {
 }
 
 void GridTrainer::step_sync(int sgd_steps) {
+    // The loop thread owns the buffer, the network and the stats while it
+    // runs; a synchronous tick then would race every one of them.
+    if (running()) return;
     drain_situations(static_cast<int>(kSituationRingCap));
     drain_episodes();
     for (int i = 0; i < sgd_steps; ++i) {

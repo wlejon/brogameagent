@@ -111,6 +111,7 @@ public:
 
     // Convenience: BC warmup. Pushes situations directly to the buffer
     // without going through the ring (synchronous; call before start()).
+    // While running(), they go through the ring instead, like any producer's.
     void warmup_with(const std::vector<learn::GenericSituation>& sits);
 
     // ─── Lifecycle ────────────────────────────────────────────────────
@@ -119,7 +120,7 @@ public:
     bool running() const { return running_.load(std::memory_order_acquire); }
 
     // Synchronous tick: drain rings, run sgd_steps, maybe publish/ckpt.
-    // Safe to call only when not running().
+    // Only when not running(): while the loop thread runs it does nothing.
     void step_sync(int sgd_steps = 1);
 
     // ─── Accessors ────────────────────────────────────────────────────

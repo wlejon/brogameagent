@@ -248,6 +248,8 @@ void decorateGridTrainer(ObjectBuilder& b) {
     });
     b.def("stepSync", 1, [](Value self, std::span<const Value> a) -> Value {
         auto* d = unwrapGridTrainer(self);
+        if (d && d->tr && d->tr->running())
+            return ev::throwError("GenericGridTrainer.prototype.stepSync: the trainer is running; stop() it first");
         if (d && d->tr) d->tr->step_sync(static_cast<int>(intAt(a, 0, 0, INT32_MAX, "stepSync: steps")));
         return ev::undefined();
     });
