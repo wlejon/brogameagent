@@ -34,56 +34,25 @@
 
 namespace brogameagent::api {
 
-// `path` (a file the app named, opened as given) once the host's access gate
-// (embed/embed_access.h; api.h, "Access") allows reading it, or writing it
-// when `write`, asked with the path absolute and lexically normal (UTF-8). A
-// refusal is thrown (an Error, code EACCES, the path) and never returns, so
-// nothing is opened. An empty path names no file and asks nothing.
+// `path` (a file the app named) once resolved through symlinks and approved by
+// the host's access gate (embed/embed_access.h; api.h, "Access"). Rejects
+// embedded NUL bytes and symlink loops, and returns the resolved path so the
+// caller opens the exact target the gate approved. An empty path names no file
+// and asks nothing.
 inline std::string gatedPath(std::string path, bool write) {
-    if (path.empty() || !ev::accessGateActive()) return path;
-    namespace fs = std::filesystem;
-    fs::path p(std::u8string(path.begin(), path.end()));
-    std::error_code ec;
-    fs::path cur = fs::absolute(p, ec);
-    if (ec) cur = p;
-    for (int hop = 0; hop < 40; ++hop) {
-        fs::path resolved;
-        bool restarted = false;
-        for (auto it = cur.begin(); it != cur.end(); ++it) {
-            const fs::path& comp = *it;
-            if (comp == "." || comp.empty()) continue;
-            if (comp == "..") {
-                if (resolved.has_relative_path()) resolved = resolved.parent_path();
-                continue;
-            }
-            resolved /= comp;
-            if (!resolved.has_relative_path()) continue;
-            ec.clear();
-            const fs::file_status st = fs::symlink_status(resolved, ec);
-            if (!ec && fs::is_symlink(st)) {
-                const fs::path target = fs::read_symlink(resolved, ec);
-                if (!ec) {
-                    fs::path next = target.is_absolute() ? target : (resolved.parent_path() / target);
-                    ++it;
-                    for (; it != cur.end(); ++it) next /= *it;
-                    cur = std::move(next);
-                    restarted = true;
-                    break;
-                }
-            }
-        }
-        if (!restarted) {
-            cur = resolved.empty() ? cur : std::move(resolved);
-            break;
-        }
+    if (path.empty()) return path;
+    if (path.find('\0') != std::string::npos) {
+        ev::throwAccessError("path contains NUL byte", "EINVAL", path);
     }
-    const std::u8string u8 = cur.lexically_normal().u8string();
-    const std::string subject(u8.begin(), u8.end());
+    if (!ev::accessGateActive()) return path;
+    ev::ResolvedAccessPath r = ev::resolveAccessPath(path);
+    const std::string subject = std::move(r.path);
+    if (r.loop) ev::throwAccessError("Too many levels of symbolic links", "ELOOP", subject);
     if (std::string refused = ev::checkAccess(write ? ev::AccessKind::Write : ev::AccessKind::Read, subject);
         !refused.empty()) {
         ev::throwAccessError(refused, "EACCES", subject);
     }
-    return path;
+    return subject;
 }
 
 inline constexpr uint32_t kHostNavGridTag        = 0x4E564744u;  // 'NVGD'
