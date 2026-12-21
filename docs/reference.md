@@ -38,11 +38,11 @@ and test suites.
 
 Eager, autograd-free layers with hand-coded backward passes:
 
-- Primitives: `Linear`, `Relu`, `Tanh`, `LayerNorm`, `Embedding`, `GRU`
+- Primitives: `Linear`, `Relu`, `Tanh`, `LayerNorm`, `Embedding`, `GRUCell`
 - Attention & sets: `MultiHeadAttention`, `TransformerBlock`,
-  `TransformerEncoder`, `SetTransformer`, `DeepSetsEncoder`
-- Composed modules: `Autoencoder`, `ForwardModel`, `Ensemble`, and factored /
-  categorical / distributional heads
+  `TransformerEncoder`, `SetTransformerEncoder`, `DeepSetsEncoder`
+- Composed modules: `DeepSetsAutoencoder`, `ForwardModelHead`, `EnsembleNet`,
+  and factored / categorical / distributional heads
 - Prebuilt nets: `SingleHeroNet` (DeepSets, ~14K params), `SingleHeroNetST`
   (set-transformer), `SingleHeroNetTX` (per-stream transformer, also a
   `learn::BatchedNet`), and `PolicyValueNet`
@@ -51,11 +51,11 @@ Eager, autograd-free layers with hand-coded backward passes:
 
 - `ExItTrainer` consumes MCTS-derived policy/value targets and hot-swaps
   weights through a `WeightsHandle` so the game never pauses for training.
-- `GenericTrainer` + `GenericReplayBuffer` provide the same loop for non-combat
+- `GenericExItTrainer` + `GenericReplayBuffer` provide the same loop for non-combat
   tasks.
-- Batched `InferenceServer` lets many search threads share one forward pass.
+- `BatchedInferenceServer` lets many search threads share one forward pass.
 - Additional primitives: `gumbel_improved_policy`, `GumbelNoisePrior`,
-  contrastive losses, and a `ForwardModel` skeleton for MuZero-shaped
+  contrastive losses, and a `ForwardModelHead` skeleton for MuZero-shaped
   extensions.
 
 ### Substrates
@@ -69,8 +69,8 @@ Eager, autograd-free layers with hand-coded backward passes:
 
 ## Build and Dependencies
 
-A plain clone is all it takes. Every sibling dependency — `bromath`,
-`brotensor`, and `bronze` with `brass` — is declared via `bro_dependency()`
+A plain clone is all it takes. Every sibling dependency (`bromath`,
+`brotensor`, and `bronze` with `brass`) is declared via `bro_dependency()`
 (`cmake/bro_deps.cmake`) and resolves in the ecosystem order:
 
 1. An existing target wins (`bro` adds them first).
@@ -87,7 +87,7 @@ compiled against the same `bronze` as the program that loads it. Pass
 
 | Option | Default | Effect |
 |---|---|---|
-| `BROGAMEAGENT_WITH_NN` | `ON` | `nn/` + `learn/`, the only users of brotensor. `OFF` drops that dependency entirely. Forced `ON` by either GPU option. |
+| `BROGAMEAGENT_WITH_NN` | `ON` | Build `nn/`, `learn/`, and `grid/harness.cpp` (`BROGAMEAGENT_HAS_NN=1`), the only users of `brotensor`. `OFF` drops that dependency entirely. Forced `ON` by any GPU option (`CUDA`, `METAL`, `VULKAN`). |
 | `BROGAMEAGENT_WITH_CUDA` / `_METAL` | `OFF` | GPU dispatch through brotensor. Mutually exclusive. |
 | `BROGAMEAGENT_WITH_VULKAN` | `OFF` | Vulkan dispatch through brotensor, beside either of the above. The AMD GPU path. |
 | `BROGAMEAGENT_WITH_NAVMESH` | `ON` standalone, `OFF` as a subdirectory | Polygon `NavMesh` via `recastnavigation`. |
@@ -132,7 +132,7 @@ Recast/Detour stay behind a pimpl. Two bake modes:
 
 - **Static**: one Detour tile. Supports the detail mesh, `saveTo()` /
   `loadFrom()` (cache the bake; it is the expensive part), and bake-time
-  off-mesh links (jumps, drops, ladders, teleporters — the Godot
+  off-mesh links (jumps, drops, ladders, teleporters; the Godot
   `NavigationLink` analog). Paths mark link takeoffs with
   `NavMeshPath::kLinkStart` so followers can play an animation.
 - **Dynamic-obstacle**: tiled bake via `dtTileCache`. `addObstacle` (cylinder),
@@ -209,7 +209,7 @@ Key design choices:
 
 - Policies are **factored** (`MoveDir × AttackSlot × AbilitySlot`), not a flat
   joint softmax.
-- Legal-action masking is first-class in both forward and backward passes, so
+- Legal-action masking is built into both forward and backward passes, so
   the trainer never post-filters.
 - Every circuit hand-codes its own backward pass, so the whole stack
   single-steps in a debugger.
@@ -217,14 +217,17 @@ Key design choices:
 ## CLI Tools
 
 ```sh
-replay_query info|roster|frame|step|agent|events|dps|dump <file.bgar>
-mcts_bench   duel|team [--episodes N --iterations M --budget-ms T ...]
-nn_check     [--verbose]                    # finite-diff gradient checks
+replay_query   info|roster|frame|step|agent|events|dps|dump <file.bgar>
+mcts_bench     duel|team [--episodes N --iterations M --budget-ms T ...]
+nn_check       [--verbose]                                  # finite-diff gradient checks
 nn_train_value [--episodes N --steps S --out F.bgnn ...]
-nn_exit      [--iters K --episodes N --eval E --out-prefix P ...]
+nn_exit        [--iters K --episodes N --eval E --out-prefix P ...]
+nn_pretrain_ae --out F.bgnn [--epochs N --batch B ...]
 ```
 
-All tools emit TSV on stdout for piping into `awk`, `csvkit`, `pandas`, etc.
+GPU builds (`BROGAMEAGENT_WITH_CUDA`, `_METAL`, or `_VULKAN`) also build
+`nn_pretrain_ae_gpu` and `nn_exit_gpu`. All tools emit TSV on stdout for piping
+into `awk`, `csvkit`, `pandas`, etc.
 
 ## File Formats
 
@@ -257,6 +260,7 @@ include the headers directly so schema changes fail at compile time:
   - `brogameagent_simulation_test`: `Simulation` `addPolicy` / `removePolicy`
     reentrancy during `step()`.
   - `test_tot_reasoning`: Tree-of-Thought MCTS reasoning (`tot_reasoning.h`).
+  - `brogameagent_adversarial_test`: adversarial, fuzz, and concurrency regression tests (core + optional NN).
   - `brogameagent_nav_mesh_test`: bake, slopes, stacked levels, off-mesh links,
     queries, save/load, dynamic obstacles (gated on `BROGAMEAGENT_WITH_NAVMESH`).
 - NN-side suites: `brogameagent_test` (`test_main.cpp` + subsystem TUs),

@@ -5,8 +5,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 A C++20 game-AI library for navigation, local avoidance, MCTS planners, and an
-autograd-free neural stack with ExIt self-improvement — no Python, libtorch, or
-ONNX. Part of the
+autograd-free neural stack with ExIt self-improvement (no Python, libtorch, or
+ONNX). Part of the
 [bro ecosystem](https://github.com/wlejon/bro/blob/main/docs/ecosystem.md).
 
 Inside [bro](https://github.com/wlejon/bro), `brogameagent_api` exposes the
@@ -82,7 +82,7 @@ Key CMake options (vcpkg `recastnavigation` setup and dependency rules live in
 | `BROGAMEAGENT_WITH_NN` | `ON` | Build `nn/`, `learn/`, and `grid/harness`; `OFF` drops `brotensor` completely |
 | `BROGAMEAGENT_WITH_CUDA` / `_METAL` | `OFF` | GPU dispatch via `brotensor` (mutually exclusive; forces `WITH_NN=ON`) |
 | `BROGAMEAGENT_WITH_VULKAN` | `OFF` | Vulkan/AMD GPU dispatch via `brotensor` (forces `WITH_NN=ON`) |
-| `BROGAMEAGENT_WITH_NAVMESH` | `ON` standalone | 3D `NavMesh` via `recastnavigation` (soft-disables if absent) |
+| `BROGAMEAGENT_WITH_NAVMESH` | `ON` top-level / `OFF` sub | 3D `NavMesh` via `recastnavigation` (soft-disables if absent) |
 | `BROGAMEAGENT_ENABLE_API` | `ON` | Build `brogameagent_api` (`bro.ai.game`) via `bronze` + `brass` |
 | `BROGAMEAGENT_TOOLS` / `_EXAMPLES` / `_TESTS` | `ON` (active when top-level) | CLI tools, examples, and test binaries |
 
@@ -91,10 +91,10 @@ Clang), and macOS (arm64); GPU paths are tested on hardware.
 
 ## Documentation
 
-- [docs/reference.md](docs/reference.md) — full subsystem/API reference,
+- [docs/reference.md](docs/reference.md): full subsystem/API reference,
   `NavGrid` & `NavMesh`, ORCA avoidance, combat sim, ExIt loop, CLI tools,
   `.bgar`/`.bgnn` formats, and test suites.
-- [examples/README.md](examples/README.md) — 15 progressive C++ examples from
+- [examples/README.md](examples/README.md): 15 progressive C++ examples from
   `World` basics through multi-agent MCTS and the `grid/` harness.
 
 ## License

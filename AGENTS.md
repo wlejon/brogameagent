@@ -26,7 +26,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 - Test binaries land under `build/tests/` (Ninja) or `build/tests/Release/` (MSVC).
 - `brogameagent_test` uses the custom `TEST(name)` / `CHECK` harness in `tests/test_common.h` (not GoogleTest).
-- Core-only tests build even with `BROGAMEAGENT_WITH_NN=OFF`: `brogameagent_avoidance_test`, `brogameagent_hex_nav_test`, `brogameagent_nav_grid_field_test`, `brogameagent_replay_reader_test`, `brogameagent_simulation_test`, `test_tot_reasoning`, plus `brogameagent_nav_mesh_test` (when `BROGAMEAGENT_WITH_NAVMESH=ON`).
+- Core-only tests build even with `BROGAMEAGENT_WITH_NN=OFF`: `brogameagent_avoidance_test`, `brogameagent_hex_nav_test`, `brogameagent_nav_grid_field_test`, `brogameagent_replay_reader_test`, `brogameagent_simulation_test`, `test_tot_reasoning`, `brogameagent_adversarial_test`, plus `brogameagent_nav_mesh_test` (when `BROGAMEAGENT_WITH_NAVMESH=ON`).
 - API tests (`brogameagent_test_api`, `_restored`, `_cycles`, `_gate` + `_gcstress` variants) run when `BROGAMEAGENT_ENABLE_API=ON` and `BRASS_HOST_BACKEND` is available.
 - GPU dispatch tests under `tests/gpu/` build when `CUDA`/`METAL`/`VULKAN` is enabled; `tools/nn_check` runs finite-difference gradient checks.
 
