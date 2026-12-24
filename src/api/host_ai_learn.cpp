@@ -10,6 +10,8 @@
 #include <exception>
 #include <random>
 
+#include "embed/embed_repeatable.h"
+
 namespace brogameagent::api {
 
 HostClass g_replayBufferClass;
@@ -54,7 +56,7 @@ Value makeTrainStepObject(float lossValue, float lossPolicy, float lossTotal, in
 }
 
 std::mt19937_64& sampleRng() {
-    static thread_local std::mt19937_64 rng{std::random_device{}()};
+    static thread_local std::mt19937_64 rng{bronze::embed::randomBits()};
     return rng;
 }
 
