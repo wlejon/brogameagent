@@ -13,7 +13,7 @@ and test suites.
 - `HexNav` (`hex_nav.h`): weighted A\* / Dijkstra and distance/flow fields over
   pointy-top odd-r hex grids using embedder-authored step-cost and clearance
   tables, with exact deterministic tie-break ordering.
-- `NavMesh`: Recast-baked polygon navmesh supporting slopes, bridges,
+- `NavMesh`: polygon navmesh baked from triangle soup, supporting slopes, bridges,
   multi-level interiors, off-mesh links, and runtime dynamic obstacles.
 - `steering`: `seek`, `arrive`, `flee`, `pursue`, `evade`, `followPath`.
 - `AvoidanceSim`: 2D ORCA with priorities, layer/mask filtering, and elevation
@@ -90,25 +90,10 @@ compiled against the same `bronze` as the program that loads it. Pass
 | `BROGAMEAGENT_WITH_NN` | `ON` | Build `nn/`, `learn/`, and `grid/harness.cpp` (`BROGAMEAGENT_HAS_NN=1`), the only users of `brotensor`. `OFF` drops that dependency entirely. Forced `ON` by any GPU option (`CUDA`, `METAL`, `VULKAN`). |
 | `BROGAMEAGENT_WITH_CUDA` / `_METAL` | `OFF` | GPU dispatch through brotensor. Mutually exclusive. |
 | `BROGAMEAGENT_WITH_VULKAN` | `OFF` | Vulkan dispatch through brotensor, beside either of the above. The AMD GPU path. |
-| `BROGAMEAGENT_WITH_NAVMESH` | `ON` standalone, `OFF` as a subdirectory | Polygon `NavMesh` via `recastnavigation`. |
+| `BROGAMEAGENT_WITH_NAVMESH` | `ON` | Polygon `NavMesh` (`BROGAMEAGENT_HAS_NAVMESH=1` on the library's interface). `nav_mesh.h` ships either way; only the implementation gates. |
 | `BROGAMEAGENT_ENABLE_API` | `ON` | Build `brogameagent_api` (`bro.ai.game`) via `bronze` and `brass`. |
 | `BROGAMEAGENT_INSTALL` | top-level | Generate CMake install and package-config export targets. |
 | `BROGAMEAGENT_TOOLS` / `_EXAMPLES` / `_TESTS` | top-level (`_TESTS` `ON`) | CLI tools, examples, test binaries. |
-
-### Optional Recast NavMesh
-
-`recastnavigation` is the only external dependency. Standalone builds turn it on
-but soft-disable (with a `STATUS` message) when `find_package(recastnavigation)`
-comes up empty, so consumers without vcpkg still build:
-
-```sh
-vcpkg install recastnavigation
-cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake
-```
-
-When enabled the library defines `BROGAMEAGENT_HAS_NAVMESH=1` on its interface.
-`nav_mesh.h` exposes no Recast/Detour types, so it ships either way; only the
-implementation gates.
 
 ### Build Outputs
 
@@ -126,20 +111,24 @@ into `World::addAvoidanceObstacle`, keeping ORCA consistent with what A\* paths
 around.
 
 `NavMesh` is the 3D counterpart for worlds a flat grid cannot represent.
-`bake()` takes a y-up triangle soup (CCW from above); Detour answers `findPath`
-(funnel-straightened), `nearestPoint`, `raycast`, and seeded `randomPoint`.
-Recast/Detour stay behind a pimpl. Two bake modes:
+`bake()` takes a y-up triangle soup (CCW from above); queries are `findPath`
+(funnel-straightened), `nearestPoint`, `raycast`, and seeded `randomPoint`. The
+implementation is in `src/navmesh/`, one step of the bake per file: soup to
+standable spans (`span_grid`), spans to regions by watershed (`regions`),
+region outlines (`contours`), convex polygons (`polygons`), height samples
+(`detail`); then the finished mesh (`nav_data`), A\*, string pulling and
+raycasts (`query`), and the blob (`serialize`). The same input gives the same
+mesh and paths on every platform. Two bake modes:
 
-- **Static**: one Detour tile. Supports the detail mesh, `saveTo()` /
-  `loadFrom()` (cache the bake; it is the expensive part), and bake-time
-  off-mesh links (jumps, drops, ladders, teleporters; the Godot
-  `NavigationLink` analog). Paths mark link takeoffs with
-  `NavMeshPath::kLinkStart` so followers can play an animation.
-- **Dynamic-obstacle**: tiled bake via `dtTileCache`. `addObstacle` (cylinder),
-  `addBoxObstacle` (axis-aligned or Y-rotated), and `removeObstacle` queue
-  changes; `update()` rebuilds one touched tile per call and `generation()`
-  bumps when the surface settles so followers know to re-plan. Trades away the
-  detail mesh, serialization, and off-mesh links.
+- **Static**: one tile. Supports `saveTo()` / `loadFrom()` (cache the bake; it
+  is the expensive part), and bake-time off-mesh links (jumps, drops, ladders,
+  teleporters; the Godot `NavigationLink` analog). Paths mark link takeoffs
+  with `NavMeshPath::kLinkStart` so followers can play an animation.
+- **Dynamic-obstacle**: a grid of tiles that keep their spans. `addObstacle`
+  (cylinder), `addBoxObstacle` (axis-aligned or Y-rotated), and
+  `removeObstacle` queue changes; `update()` rebuilds one touched tile per call
+  and `generation()` bumps when the surface settles so followers know to
+  re-plan. Trades away serialization and off-mesh links.
 
 Both clamp an unreachable goal to the closest reachable point rather than
 failing; the `findPathEx` variants report `partial` and accept

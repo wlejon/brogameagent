@@ -62,19 +62,24 @@ else()
 endif()
 add_test(NAME brogameagent_simulation_test COMMAND brogameagent_simulation_test)
 
-# Polygon navmesh (Recast/Detour). Core-only — builds with the NN layer off,
-# but needs the navmesh feature compiled in.
+# Polygon navmesh. Core-only — builds with the NN layer off, but needs the
+# navmesh feature compiled in. brogameagent_nav_mesh_core_test covers area
+# costs, links between tiles, tile rebuilds, holes and heights, and includes
+# the library's internal headers.
 if(BROGAMEAGENT_WITH_NAVMESH)
-    add_executable(brogameagent_nav_mesh_test
-        test_nav_mesh.cpp
-    )
-    target_link_libraries(brogameagent_nav_mesh_test PRIVATE brogameagent)
-    if(MSVC)
-        target_compile_options(brogameagent_nav_mesh_test PRIVATE /W4)
-    else()
-        target_compile_options(brogameagent_nav_mesh_test PRIVATE -Wall -Wextra)
-    endif()
-    add_test(NAME brogameagent_nav_mesh_test COMMAND brogameagent_nav_mesh_test)
+    foreach(_bga_nav_test IN ITEMS nav_mesh nav_mesh_core)
+        set(_t brogameagent_${_bga_nav_test}_test)
+        add_executable(${_t} test_${_bga_nav_test}.cpp)
+        target_link_libraries(${_t} PRIVATE brogameagent)
+        if(MSVC)
+            target_compile_options(${_t} PRIVATE /W4)
+        else()
+            target_compile_options(${_t} PRIVATE -Wall -Wextra)
+        endif()
+        add_test(NAME ${_t} COMMAND ${_t})
+    endforeach()
+    target_include_directories(brogameagent_nav_mesh_core_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 endif()
 
 # Bronze JavaScript binding (brogameagent_api): mount points, TypeErrors on

@@ -1,8 +1,8 @@
-// NavMesh tests — Recast/Detour-backed polygon navmesh: bake from triangle
-// soup, obstacle routing, slope limits, multi-level (bridge over floor —
-// the case NavGrid cannot represent), snapping, raycast, serialization,
-// determinism, and dynamic obstacles (tiled dtTileCache bake: add/remove
-// cylinder/box/oriented-box obstacles with incremental tile rebuilds).
+// NavMesh tests — polygon navmesh: bake from triangle soup, obstacle routing,
+// slope limits, multi-level (bridge over floor — the case NavGrid cannot
+// represent), snapping, raycast, serialization, determinism, and dynamic
+// obstacles (tiled bake: add/remove cylinder/box/oriented-box obstacles with
+// incremental tile rebuilds).
 // Core-only: builds with BROGAMEAGENT_WITH_NN=OFF.
 
 #define _USE_MATH_DEFINES
@@ -303,7 +303,7 @@ TEST(off_mesh_link_bridges_gap) {
     // findPath() mirrors the same points (flags only live on findPathEx).
     CHECK(pathsEqual(nm.findPath({-8, 0, 0}, {8, 0, 0}), fwd.points));
 
-    // Links live in the Detour blob: save/load keeps them traversable.
+    // Links live in the blob: save/load keeps them traversable.
     std::vector<uint8_t> blob;
     CHECK(nm.saveTo(blob));
     NavMesh loaded;
@@ -328,8 +328,8 @@ TEST(off_mesh_link_one_way_and_tiled_rejection) {
     CHECK(!rev.points.empty());
     CHECK(rev.points.back().x > 1.0f);  // clamped on the east floor
 
-    // A link whose endpoint misses the walkable surface is dropped (Detour
-    // classification) — the path stays partial, never crashes.
+    // A link whose endpoint misses the walkable surface is dropped — the path
+    // stays partial, never crashes.
     NavMeshBakeConfig bad = testConfig();
     bad.offMeshLinks.push_back({{-2, 5, 0}, {2, 5, 0}, 0.3f, true});  // floating
     NavMesh dropped;
@@ -453,7 +453,7 @@ TEST(bake_is_deterministic) {
     CHECK(pathsEqual(pathA, pathB));
 }
 
-// ─── Dynamic obstacles (tiled tile-cache bake) ──────────────────────────────
+// ─── Dynamic obstacles (tiled bake) ─────────────────────────────────────────
 
 static NavMeshBakeConfig obstacleConfig() {
     NavMeshBakeConfig cfg;
@@ -462,7 +462,7 @@ static NavMeshBakeConfig obstacleConfig() {
     return cfg;
 }
 
-// Pump update() until the cache reports up-to-date. Returns the number of
+// Pump update() until the mesh reports up-to-date. Returns the number of
 // calls it took, or -1 if it failed to settle within maxIters.
 static int pumpUntilSettled(NavMesh& nm, int maxIters = 64) {
     for (int i = 0; i < maxIters; i++)
@@ -488,7 +488,7 @@ TEST(tiled_bake_routes_like_static_and_gates_the_api) {
     for (const Vec3& p : path)
         CHECK(!(std::abs(p.x) < 1.0f && std::abs(p.z) < 1.0f));
 
-    // Tiled meshes do not serialize (state lives in the tile cache).
+    // Tiled meshes do not serialize.
     std::vector<uint8_t> blob;
     CHECK(!nm.saveTo(blob));
 

@@ -11,28 +11,26 @@ namespace brogameagent {
 
 /// A point-to-point traversal shortcut baked into a NavMesh — jump gaps,
 /// drop ledges, ladders, teleporters (the Godot NavigationLink analog).
-/// Detour traverses links automatically during path queries once baked; the
-/// resulting path marks the takeoff point (NavMeshPath::kLinkStart) so
-/// followers can play a jump/climb animation while moving straight to the
-/// next point. Each endpoint must lie within `radius` of the (eroded)
-/// walkable surface to connect — endpoints that miss are dropped silently
-/// by Detour, exactly like a Godot link placed off the mesh.
+/// Path queries traverse links automatically once baked; the resulting path
+/// marks the takeoff point (NavMeshPath::kLinkStart) so followers can play a
+/// jump/climb animation while moving straight to the next point. Each endpoint
+/// must lie within `radius` of the (eroded) walkable surface to connect — a
+/// link with an endpoint that misses is dropped silently, exactly like a Godot
+/// link placed off the mesh.
 struct NavMeshOffMeshLink {
     bromath::Vec3 start;
     bromath::Vec3 end;
     float radius = 0.5f;       // endpoint pickup radius (world units)
     bool bidirectional = true; // false: traversable start → end only
-    /// Area id stored on the link polygon (dtOffMeshConnection). All
-    /// baked polys currently share one walkable area — per-area costs are
-    /// future work — so this is a forward-compat tag, not a cost knob.
-    uint8_t areaId = 63;       // RC_WALKABLE_AREA
-    /// Application tag carried through Detour (dtOffMeshConnection::userId).
+    /// Area id stored on the link. Every area costs the same in NavMesh's
+    /// queries, so this is a tag, not a cost knob.
+    uint8_t areaId = 63;       // the area of ordinary walkable ground
+    /// Application tag stored on the link.
     uint32_t userId = 0;
 };
 
 /// Bake parameters for NavMesh::bake(). Defaults are tuned for a ~0.5 m
-/// radius humanoid agent in meter-scale worlds; the comments give the Recast
-/// semantics so embedders can retune without reading Recast docs.
+/// radius humanoid agent in meter-scale worlds.
 struct NavMeshBakeConfig {
     float cellSize = 0.25f;          // XZ voxel size (world units). ~agentRadius/2.
     float cellHeight = 0.2f;         // Y voxel size (world units).
@@ -47,26 +45,24 @@ struct NavMeshBakeConfig {
     float detailSampleDist = 6.0f;   // detail-mesh sample spacing (in cells; <0.9 = off).
     float detailSampleMaxError = 1.0f; // detail-mesh max deviation (in cellHeight units).
 
-    // --- Dynamic obstacles (tiled tile-cache bake) ---------------------------
-    // With dynamicObstacles=true the soup is baked TILED through Detour's
-    // dtTileCache (compressed per-tile layers) instead of as one static tile.
-    // That enables the runtime obstacle API (addObstacle/removeObstacle/
-    // update) — tiles touched by an obstacle are rebuilt incrementally, no
-    // full rebake. Trade-offs of the tiled path: no detail mesh (surface Y is
-    // quantized to cellHeight, slightly coarser on slopes), no saveTo()
-    // serialization, and no off-mesh links (bake() fails rather than dropping
-    // them). Queries are identical.
+    // --- Dynamic obstacles (tiled bake) --------------------------------------
+    // With dynamicObstacles=true the soup is baked as a grid of tiles that keep
+    // their voxelized ground, instead of as one static tile. That enables the
+    // runtime obstacle API (addObstacle/removeObstacle/update) — tiles touched
+    // by an obstacle are rebuilt incrementally, no full rebake. Trade-offs of
+    // the tiled path: more memory, no saveTo() serialization, no off-mesh links
+    // (bake() fails rather than dropping them), and islands smaller than
+    // regionMinSize are kept. Queries are identical.
     bool  dynamicObstacles = false;
     float tileSize = 16.0f;          // tile edge length (world units); clamped
                                      // to 16..255 cells per tile.
     int   maxObstacles = 128;        // obstacle slot budget for this mesh.
 
     // --- Off-mesh links ------------------------------------------------------
-    // Baked into the Detour data (static bakes only — see NavMeshOffMeshLink).
-    // Links survive saveTo()/loadFrom() since they live in the tile blob.
-    // NOT supported together with dynamicObstacles: dtTileCache rebuilds
-    // tiles at runtime and would drop bake-time connections, so bake() fails
-    // with a clear error rather than silently losing links.
+    // Baked into the mesh (static bakes only — see NavMeshOffMeshLink). Links
+    // survive saveTo()/loadFrom(). NOT supported together with
+    // dynamicObstacles: a tile rebuild can take away the ground under a link,
+    // so bake() fails with a clear error rather than silently losing links.
     std::vector<NavMeshOffMeshLink> offMeshLinks;
 };
 
@@ -92,8 +88,7 @@ struct NavMeshPath {
     std::vector<uint8_t> flags;   // per-point flag bits; same size as points
 
     /// True when the goal was NOT reached and the path ends at the closest
-    /// reachable point instead (goal on a disconnected island, or the
-    /// corridor overflowed the internal poly budget). With
+    /// reachable point instead (goal on a disconnected island). With
     /// requireFullPath=true a partial result has EMPTY points but `partial`
     /// still reads true — so callers can tell "unreachable" (empty + partial)
     /// from "endpoint failed to snap" (empty + !partial).
@@ -107,20 +102,21 @@ struct NavMeshPath {
 
 /// Polygon navigation mesh baked from arbitrary triangle soup — the 3D
 /// counterpart to NavGrid for worlds a flat 2D grid cannot represent:
-/// slopes, bridges/overpasses, multi-level interiors. Backed by
-/// Recast (voxelization + region/contour/polygon build) and Detour
-/// (runtime queries); neither leaks into this header.
+/// slopes, bridges/overpasses, multi-level interiors. The soup is voxelized,
+/// the ground an agent can stand on is partitioned into regions, and their
+/// outlines become convex polygons with detail heights (src/navmesh/). The same
+/// input gives the same mesh and the same paths on every platform.
 ///
 /// Coordinates are y-up world space (bromath::Vec3), matching the rest of
 /// the library. Input triangles must be wound counter-clockwise when viewed
 /// from above (+Y normals) to be considered walkable.
 ///
 /// Two bake modes:
-///   - Static (default): the whole soup becomes one Detour tile — right for
-///     baked levels up to a few hundred meters across; supports the detail
-///     mesh and saveTo()/loadFrom() serialization.
-///   - Dynamic-obstacle (NavMeshBakeConfig::dynamicObstacles): tiled bake via
-///     dtTileCache with compressed per-tile layers. Enables the runtime
+///   - Static (default): the whole soup becomes one tile — right for baked
+///     levels up to a few hundred meters across; supports off-mesh links and
+///     saveTo()/loadFrom() serialization.
+///   - Dynamic-obstacle (NavMeshBakeConfig::dynamicObstacles): a grid of tiles
+///     that can be rebuilt one by one. Enables the runtime
 ///     obstacle API — addObstacle*/removeObstacle queue changes, update()
 ///     rebuilds only the touched tiles (typically 1 tile per update call), and
 ///     generation() bumps once all pending changes have been applied so path
@@ -130,10 +126,9 @@ struct NavMeshPath {
 /// else. Queries (findPath / nearestPoint / raycast / randomPoint) and the
 /// obstacle calls (addObstacle*/removeObstacle/update) are serialized by an
 /// internal mutex — safe to call from multiple threads, but they do not run
-/// in parallel (Detour query objects are stateful).
+/// in parallel (a search reuses the mesh's scratch memory).
 /// For parallel pathfinding, give each worker its own NavMesh via
-/// saveTo()/loadFrom() — loading is a cheap memcpy, the bake is the
-/// expensive part.
+/// saveTo()/loadFrom() — loading is cheap, the bake is the expensive part.
 ///
 /// World integration: World is untouched — route agents by projecting the
 /// Vec3 waypoints to XZ (Vec2) and feeding them to the existing followPath
@@ -154,9 +149,9 @@ public:
     /// @param vertexCount  number of vertices (floats / 3).
     /// @param indices      triangle indices into `vertices`, CCW from above.
     /// @param indexCount   number of indices (multiple of 3).
-    /// Returns false on failure; lastError() then describes what went wrong
-    /// (including Recast build log messages). A successful bake replaces any
-    /// previously baked/loaded mesh.
+    /// Returns false on failure; lastError() then describes what went wrong. A
+    /// successful bake replaces any previously baked/loaded mesh; a failed one
+    /// leaves it in place.
     bool bake(const float* vertices, size_t vertexCount,
               const uint32_t* indices, size_t indexCount,
               const NavMeshBakeConfig& config = {});
@@ -218,9 +213,10 @@ public:
     // add/remove queue a change; nothing moves until update() is pumped —
     // each update() call rebuilds at most one touched tile, so changes take
     // effect over the next few pumps (update() returns true once everything
-    // has been applied). Obstacles carve the walkable surface exactly like
-    // baked-in geometry: findPath detours around them or fails when they
-    // sever the corridor, and removing them restores the original surface.
+    // has been applied). Obstacles take away the surface under their footprint,
+    // without the agent-radius margin baked-in geometry gets — add it to their
+    // size. findPath detours around them or clamps when they sever the
+    // corridor, and removing them restores the original surface.
 
     /// Handle to a queued/active obstacle. 0 is never a valid handle.
     using ObstacleId = uint32_t;
@@ -230,9 +226,8 @@ public:
     bool supportsObstacles() const;
 
     /// Add a cylinder obstacle (pos = center of the cylinder's BASE, i.e. on
-    /// the walkable surface). Returns 0 on failure (unsupported mesh, request
-    /// queue full — pump update() — or out of obstacle slots; lastError()
-    /// explains).
+    /// the walkable surface). Returns 0 on failure (unsupported mesh, or out of
+    /// obstacle slots; lastError() explains).
     ObstacleId addObstacle(bromath::Vec3 pos, float radius, float height);
 
     /// Add an axis-aligned box obstacle. Returns 0 on failure (see above).
@@ -251,7 +246,7 @@ public:
     /// call. Returns true when the mesh is fully up to date (nothing pending);
     /// keep calling once per frame — or loop until true for a synchronous
     /// apply. On meshes without obstacle support this is a no-op returning
-    /// true. `dt` is forwarded to Detour (currently unused by it).
+    /// true. `dt` is not used.
     bool update(float dt = 1.0f / 60.0f);
 
     /// True while queued obstacle changes have not yet been fully applied.
@@ -266,15 +261,15 @@ public:
     /// Path followers snapshot this at plan time and re-plan when it moves.
     uint32_t generation() const;
 
-    /// World-space bounds of the baked navmesh (tiled config bounds when baked
-    /// with dynamicObstacles, else the single static tile's header bounds).
+    /// World-space bounds of the geometry the navmesh was baked from.
     bool worldBounds(float outMin[3], float outMax[3]) const;
 
     /// Edge length of one tile in world units (0 when not baked tiled).
     float tileWorldSize() const;
 
-    /// Incrementally re-rasterize and rebuild only the dtTileCache tiles whose
-    /// XZ footprint overlaps `[bmin, bmax]` (expanded by the Recast border).
+    /// Voxelize the given geometry again for only the tiles whose XZ footprint
+    /// overlaps `[bmin, bmax]` (expanded by the agent radius plus three cells),
+    /// and rebuild those. The soup must hold everything over these tiles.
     /// Requires a mesh baked with `dynamicObstacles = true`.
     /// Returns the number of rebuilt tiles (>= 0), or -1 on error (`lastError()`).
     int rebuildTilesInBounds(const float bmin[3], const float bmax[3],
@@ -282,9 +277,9 @@ public:
                              const uint32_t* indices, size_t indexCount);
 
     // --- Serialization -----------------------------------------------------------
-    // Baking is expensive; the baked mesh is cheap to snapshot. The blob is
-    // the raw Detour tile data (self-validating magic/version header) — cache
-    // it to disk and loadFrom() at startup.
+    // Baking is expensive; the baked mesh is cheap to snapshot. The blob starts
+    // with a magic number, a format version and a checksum — cache it to disk,
+    // loadFrom() at startup, and bake again if that fails.
 
     /// Serialize the baked mesh. Returns false when !valid(), and for
     /// dynamic-obstacle (tiled) meshes, which do not support serialization.

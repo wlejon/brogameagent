@@ -362,7 +362,7 @@ void decorateNavMeshProto(ObjectBuilder& b) {
                     if (ev::isObject(sbV.get())) {
                         collectOpts.set(optsRoot.get());
                     } else {
-                        // Auto-inject padded sceneBounds covering all touched tiles + Recast border.
+                        // Auto-inject padded sceneBounds covering all touched tiles and the cells around them.
                         const float pad = std::max(h->mesh->tileWorldSize(), 2.0f) + 2.0f;
                         float wbMin[3] = {bmin[0] - pad, bmin[1] - 4.0f, bmin[2] - pad};
                         float wbMax[3] = {bmax[0] + pad, bmax[1] + 4.0f, bmax[2] + pad};
@@ -566,19 +566,19 @@ Value aiBuildFromMesh(Value, std::span<const Value> a) {
 void decorateNavMeshProto(ObjectBuilder&) {}
 
 Value makeNavMeshHandle(std::shared_ptr<brogameagent::NavMesh>) {
-    return ev::throwError("NavMesh is not available in this build (requires recastnavigation)");
+    return ev::throwError("NavMesh is not available in this build (BROGAMEAGENT_WITH_NAVMESH is off)");
 }
 
 Value aiBakeNavMesh(Value, std::span<const Value>) {
-    return ev::throwError("bakeNavMesh: NavMesh is not available in this build (requires recastnavigation)");
+    return ev::throwError("bakeNavMesh: NavMesh is not available in this build (BROGAMEAGENT_WITH_NAVMESH is off)");
 }
 
 Value aiLoadNavMesh(Value, std::span<const Value>) {
-    return ev::throwError("loadNavMesh: NavMesh is not available in this build (requires recastnavigation)");
+    return ev::throwError("loadNavMesh: NavMesh is not available in this build (BROGAMEAGENT_WITH_NAVMESH is off)");
 }
 
 Value aiBuildFromMesh(Value, std::span<const Value>) {
-    return ev::throwError("buildFromMesh: NavMesh is not available in this build (requires recastnavigation)");
+    return ev::throwError("buildFromMesh: NavMesh is not available in this build (BROGAMEAGENT_WITH_NAVMESH is off)");
 }
 
 #endif

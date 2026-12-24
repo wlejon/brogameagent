@@ -11,14 +11,13 @@ ONNX). Part of the
 
 Inside [bro](https://github.com/wlejon/bro), `brogameagent_api` exposes the
 library as `bro.ai.game`. The library splits into a CPU **core** (on
-[bromath](https://github.com/wlejon/bromath) and optional `recastnavigation`)
-and a **neural layer** on [brotensor](https://github.com/wlejon/brotensor).
+[bromath](https://github.com/wlejon/bromath)) and a **neural layer** on [brotensor](https://github.com/wlejon/brotensor).
 
 ## Capabilities
 
 | Subsystem | Key components |
 |---|---|
-| **Movement** | `NavGrid` (2D A\* + LOS + `flowField`), `HexNav` (weighted odd-r hex A\*/Dijkstra), `NavMesh` (Recast 3D static/dynamic), `steering`, `AvoidanceSim` (2D ORCA), `perception` |
+| **Movement** | `NavGrid` (2D A\* + LOS + `flowField`), `HexNav` (weighted odd-r hex A\*/Dijkstra), `NavMesh` (3D polygon mesh, static/dynamic), `steering`, `AvoidanceSim` (2D ORCA), `perception` |
 | **Planners** | `Mcts`, `DecoupledMcts`, `TeamMcts`, `TacticMcts` / `LayeredPlanner`, `OptionMcts`, `Commander`, `InfoSetMcts`, `GenericMcts`, `tot_reasoning` (Tree-of-Thought MCTS) |
 | **Circuits** | Autograd-free `Linear`, `GRUCell`, `TransformerEncoder`, `SetTransformerEncoder`, `DeepSetsEncoder`, `SingleHeroNet*`, `PolicyValueNet` |
 | **Learning** | `ExItTrainer`, `GenericExItTrainer`, lock-free `WeightsHandle`, `BatchedInferenceServer`, Gumbel policy improvement |
@@ -74,7 +73,7 @@ cmake -S . -B build && cmake --build build --config Release
 ctest --test-dir build -C Release
 ```
 
-Key CMake options (vcpkg `recastnavigation` setup and dependency rules live in
+Key CMake options (dependency rules live in
 [docs/reference.md](docs/reference.md#build-and-dependencies)):
 
 | Option | Default | Effect |
@@ -82,7 +81,7 @@ Key CMake options (vcpkg `recastnavigation` setup and dependency rules live in
 | `BROGAMEAGENT_WITH_NN` | `ON` | Build `nn/`, `learn/`, and `grid/harness`; `OFF` drops `brotensor` completely |
 | `BROGAMEAGENT_WITH_CUDA` / `_METAL` | `OFF` | GPU dispatch via `brotensor` (mutually exclusive; forces `WITH_NN=ON`) |
 | `BROGAMEAGENT_WITH_VULKAN` | `OFF` | Vulkan/AMD GPU dispatch via `brotensor` (forces `WITH_NN=ON`) |
-| `BROGAMEAGENT_WITH_NAVMESH` | `ON` top-level / `OFF` sub | 3D `NavMesh` via `recastnavigation` (soft-disables if absent) |
+| `BROGAMEAGENT_WITH_NAVMESH` | `ON` | 3D polygon `NavMesh` |
 | `BROGAMEAGENT_ENABLE_API` | `ON` | Build `brogameagent_api` (`bro.ai.game`) via `bronze` + `brass` |
 | `BROGAMEAGENT_TOOLS` / `_EXAMPLES` / `_TESTS` | `ON` (active when top-level) | CLI tools, examples, and test binaries |
 

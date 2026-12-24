@@ -1,20 +1,14 @@
 #pragma once
-// Internal shared Recast/Detour declarations for nav_mesh.cpp and nav_mesh_tiled.cpp.
+// NavMesh's state, shared by nav_mesh.cpp and nav_mesh_tiled.cpp.
 
 #include <brogameagent/nav_mesh.h>
 
-#include <Recast.h>
-#include <DetourAlloc.h>
-#include <DetourCommon.h>
-#include <DetourNavMesh.h>
-#include <DetourNavMeshBuilder.h>
-#include <DetourNavMeshQuery.h>
-#include <DetourStatus.h>
-#include <DetourTileCache.h>
-#include <DetourTileCacheBuilder.h>
+#include "navmesh/obstacle.h"
+#include "navmesh/query.h"
+#include "navmesh/tile_builder.h"
 
 #include <atomic>
-#include <cstring>
+#include <deque>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -23,118 +17,57 @@ namespace brogameagent {
 
 namespace nav_detail {
 
-// Recast build context that collects log messages so a failed bake can be
-// diagnosed from NavMesh::lastError() instead of vanishing into the void.
-class LogContext : public rcContext {
-public:
-    LogContext() : rcContext(/*state=*/true) {}
-    std::string messages;
+/// Voxel units for a bake config; `origin` is left at zero.
+navmesh::BuildParams makeBuildParams(const NavMeshBakeConfig& config);
 
-protected:
-    void doLog(rcLogCategory category, const char* msg, int len) override {
-        (void)len;
-        if (!messages.empty()) messages += "; ";
-        switch (category) {
-            case RC_LOG_WARNING: messages += "warning: "; break;
-            case RC_LOG_ERROR:   messages += "error: ";   break;
-            default: break;
-        }
-        messages += msg;
-    }
-};
+/// Bounds of the vertices. False when a coordinate is not finite.
+bool vertexBounds(const float* vertices, size_t vertexCount,
+                  bromath::Vec3& bmin, bromath::Vec3& bmax);
 
-inline constexpr unsigned short kPolyFlagWalk = 0x01;
-inline constexpr int kMaxPathPolys = 256;
-inline constexpr int kMaxStraightPoints = 256;
-inline constexpr int kQueryNodePoolSize = 2048;
-inline constexpr int kExpectedLayersPerTile = 4;
+/// Cells needed to cover a length, at least 1. Beyond 2^30 for absurd ones.
+int64_t cellsAcross(float lo, float hi, float cellSize);
 
-struct StoreCompressor final : public dtTileCacheCompressor {
-    int maxCompressedSize(const int bufferSize) override { return bufferSize; }
-    dtStatus compress(const unsigned char* buffer, const int bufferSize,
-                      unsigned char* compressed, const int maxSize,
-                      int* compressedSize) override {
-        if (maxSize < bufferSize) return DT_FAILURE | DT_BUFFER_TOO_SMALL;
-        std::memcpy(compressed, buffer, static_cast<size_t>(bufferSize));
-        *compressedSize = bufferSize;
-        return DT_SUCCESS;
-    }
-    dtStatus decompress(const unsigned char* compressed, const int compressedSize,
-                        unsigned char* buffer, const int maxBufferSize,
-                        int* bufferSize) override {
-        if (maxBufferSize < compressedSize) return DT_FAILURE | DT_BUFFER_TOO_SMALL;
-        std::memcpy(buffer, compressed, static_cast<size_t>(compressedSize));
-        *bufferSize = compressedSize;
-        return DT_SUCCESS;
-    }
-};
-
-struct WalkableMeshProcess final : public dtTileCacheMeshProcess {
-    void process(struct dtNavMeshCreateParams* params,
-                 unsigned char* polyAreas, unsigned short* polyFlags) override {
-        for (int i = 0; i < params->polyCount; i++) {
-            polyFlags[i] =
-                (polyAreas[i] == DT_TILECACHE_NULL_AREA) ? 0 : kPolyFlagWalk;
-        }
-    }
-};
-
-struct TileLayerData {
-    unsigned char* data = nullptr;
-    int size = 0;
-};
-
-rcConfig makeRcConfig(const NavMeshBakeConfig& config);
-
-bool rasterizeTileLayers(rcContext* ctx,
-                         const float* verts, int nverts,
-                         const std::vector<int>& tris,
-                         const std::vector<float>& triBounds,
-                         const rcConfig& baseCfg,
-                         dtTileCacheCompressor* comp,
-                         int tx, int ty,
-                         std::vector<TileLayerData>& out);
+inline constexpr int64_t kMaxGridCells = int64_t{1} << 28;
 
 } // namespace nav_detail
 
 struct NavMesh::Impl {
-    dtNavMesh* mesh = nullptr;
-    dtNavMeshQuery* query = nullptr;
-    std::vector<uint8_t> blob;
+    struct Obstacle {
+        navmesh::ObstacleShape shape;
+        uint16_t salt = 1;    // changes when the slot is freed, so old handles go stale
+        bool active = false;
+    };
+
+    std::unique_ptr<navmesh::NavData> data;
+    mutable navmesh::NavQuery query;
     std::string error;
     mutable std::mutex queryMutex;
-
-    // Dynamic-obstacle / tiled state (dynamicObstacles bakes only).
-    dtTileCache* tileCache = nullptr;
-    nav_detail::StoreCompressor compressor;
-    dtTileCacheAlloc tcAlloc;
-    nav_detail::WalkableMeshProcess meshProcess;
-    rcConfig tiledCfg{};
-    int tiledTw = 0;
-    int tiledTh = 0;
-    std::vector<uint32_t> liveObstacles;
-    std::atomic<bool> obstaclesDirty{false};
     std::atomic<uint32_t> generation{0};
 
-    ~Impl() { reset(); }
+    // Meshes baked with dynamicObstacles only.
+    bool tiled = false;
+    std::vector<navmesh::SpanGrid> tileSpans;  // ground without obstacles, per tile
+    std::vector<Obstacle> obstacles;           // slots; an id is salt << 16 | slot + 1
+    size_t maxObstacles = 0;
+    int activeObstacles = 0;
+    std::deque<uint32_t> dirtyTiles;           // waiting for update()
+    std::vector<uint8_t> tileDirty;            // is it in dirtyTiles?
+    std::atomic<bool> obstaclesDirty{false};
 
-    void reset() {
-        if (query) { dtFreeNavMeshQuery(query); query = nullptr; }
-        if (mesh) { dtFreeNavMesh(mesh); mesh = nullptr; }
-        if (tileCache) { dtFreeTileCache(tileCache); tileCache = nullptr; }
-        std::memset(&tiledCfg, 0, sizeof(tiledCfg));
-        tiledTw = 0;
-        tiledTh = 0;
-        liveObstacles.clear();
-        obstaclesDirty.store(false, std::memory_order_relaxed);
-        blob.clear();
-    }
+    /// Replace the mesh, dropping all obstacle state.
+    void install(std::unique_ptr<navmesh::NavData> mesh);
+    void clear();
 
-    bool initFromData(const uint8_t* data, size_t size);
-    bool initQuery();
-    bool bakeTiled(const float* vertices, int nverts,
-                   const std::vector<int>& tris,
-                   const NavMeshBakeConfig& config);
+    bool bakeStatic(const float* vertices, size_t vertexCount, const uint32_t* indices,
+                    size_t indexCount, const NavMeshBakeConfig& config);
+    bool bakeTiled(const float* vertices, size_t vertexCount, const uint32_t* indices,
+                   size_t indexCount, const NavMeshBakeConfig& config);
+
+    ObstacleId addObstacle(const navmesh::ObstacleShape& shape);
+    /// Queue the tiles under an obstacle for update().
+    void markTiles(const navmesh::ObstacleShape& shape);
+    /// Rebuild a tile's polygons from its ground and the obstacles on it.
+    void rebuildTile(uint32_t tile);
 };
 
 } // namespace brogameagent

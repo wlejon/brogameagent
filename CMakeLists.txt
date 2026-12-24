@@ -48,72 +48,13 @@ if(BROGAMEAGENT_WITH_CUDA OR BROGAMEAGENT_WITH_METAL OR BROGAMEAGENT_WITH_VULKAN
     set(BROGAMEAGENT_WITH_NN ON CACHE BOOL "" FORCE)
 endif()
 
-# --- Polygon navmesh (optional, Recast/Detour from vcpkg) ---
+# --- Polygon navmesh ---
 #
 # NavMesh (include/brogameagent/nav_mesh.h) bakes and queries polygon
-# navmeshes via the recastnavigation package — the 3D counterpart to NavGrid
-# (slopes, bridges, multi-level interiors). It is the library's only external
-# (non-sibling) dependency, so it gates:
-#   - Standalone builds default ON, but soft-disable (STATUS message) when
-#     find_package can't see recastnavigation — consumers without vcpkg still
-#     build. Point CMake at it via CMAKE_TOOLCHAIN_FILE (vcpkg toolchain) or
-#     CMAKE_PREFIX_PATH=<vcpkg>/installed/<triplet>.
-#   - Subdirectory consumers (bro etc.) default OFF and must opt in with
-#     -DBROGAMEAGENT_WITH_NAVMESH=ON, so adding this feature never changes an
-#     existing parent configure.
-# When ON, brogameagent defines BROGAMEAGENT_HAS_NAVMESH=1 on its interface.
-if(PROJECT_IS_TOP_LEVEL)
-    set(_bga_navmesh_default ON)
-else()
-    set(_bga_navmesh_default OFF)
-endif()
-option(BROGAMEAGENT_WITH_NAVMESH
-    "Polygon navmesh bake + queries (requires recastnavigation)" ${_bga_navmesh_default})
-if(BROGAMEAGENT_WITH_NAVMESH)
-    # A standalone MSVC build links the static CRT (/MT, above), so it needs
-    # Recast from a static vcpkg triplet. Left to itself find_package also
-    # searches the prefixes of PATH entries, and a vcpkg
-    # installed/x64-windows/bin on PATH (for its DLLs) hands it the /MD copy,
-    # which does not link. So: no PATH search, and a vcpkg tree seen on PATH or
-    # under VCPKG_ROOT is tried in its -static triplet. A vcpkg toolchain
-    # (VCPKG_TARGET_TRIPLET) or an explicit CMAKE_PREFIX_PATH /
-    # recastnavigation_DIR still decides as before.
-    # A /MD copy an earlier configure cached is forgotten too.
-    set(_bga_recast_args)
-    set(_bga_static_crt OFF)
-    if(MSVC AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT VCPKG_TARGET_TRIPLET)
-        set(_bga_static_crt ON)
-        if(recastnavigation_DIR MATCHES "/installed/([^/]+)/share/"
-           AND NOT CMAKE_MATCH_1 MATCHES "-static$")
-            unset(recastnavigation_DIR CACHE)
-        endif()
-    endif()
-    if(_bga_static_crt AND NOT recastnavigation_DIR)
-        set(_bga_recast_hints)
-        file(TO_CMAKE_PATH "$ENV{PATH}" _bga_path)
-        foreach(_p IN LISTS _bga_path)
-            if(_p MATCHES "^(.*/installed)/([^/]+)/(debug/)?bin/?$")
-                set(_root "${CMAKE_MATCH_1}")
-                string(REGEX REPLACE "-static(-md)?$" "" _t "${CMAKE_MATCH_2}")
-                list(APPEND _bga_recast_hints "${_root}/${_t}-static")
-            endif()
-        endforeach()
-        if(DEFINED ENV{VCPKG_ROOT})
-            file(TO_CMAKE_PATH "$ENV{VCPKG_ROOT}" _bga_vcpkg)
-            list(APPEND _bga_recast_hints "${_bga_vcpkg}/installed/x64-windows-static")
-        endif()
-        list(REMOVE_DUPLICATES _bga_recast_hints)
-        set(_bga_recast_args HINTS ${_bga_recast_hints} NO_SYSTEM_ENVIRONMENT_PATH)
-    endif()
-    find_package(recastnavigation CONFIG QUIET ${_bga_recast_args})
-    if(NOT recastnavigation_FOUND)
-        message(STATUS
-            "brogameagent: recastnavigation not found — building without NavMesh. "
-            "Install it (vcpkg install recastnavigation) and pass the vcpkg "
-            "toolchain or CMAKE_PREFIX_PATH to enable.")
-        set(BROGAMEAGENT_WITH_NAVMESH OFF)
-    endif()
-endif()
+# navmeshes, the 3D counterpart to NavGrid (slopes, bridges, multi-level
+# interiors). It has no dependencies of its own. When ON, brogameagent defines
+# BROGAMEAGENT_HAS_NAVMESH=1 on its interface.
+option(BROGAMEAGENT_WITH_NAVMESH "Polygon navmesh bake + queries" ON)
 
 # --- Dependencies: bromath (header-only), brotensor (NN layer), bronze ---
 # Each resolves through cmake/bro_deps.cmake, like every repo in the bro
@@ -191,13 +132,30 @@ add_library(brogameagent STATIC
 )
 add_library(brogameagent::brogameagent ALIAS brogameagent)
 
-# Polygon navmesh — the only source that depends on Recast/Detour. The
-# header is Recast-free, so it ships unconditionally; only the impl gates.
+# Polygon navmesh. The header ships unconditionally; only the impl gates.
 if(BROGAMEAGENT_WITH_NAVMESH)
-    target_sources(brogameagent PRIVATE src/nav_mesh.cpp src/nav_mesh_tiled.cpp)
-    target_link_libraries(brogameagent PRIVATE
-        RecastNavigation::Recast RecastNavigation::Detour
-        RecastNavigation::DetourTileCache)
+    set(_bga_navmesh_sources
+        src/nav_mesh.cpp
+        src/nav_mesh_tiled.cpp
+        src/navmesh/span_grid.cpp
+        src/navmesh/obstacle.cpp
+        src/navmesh/regions.cpp
+        src/navmesh/contours.cpp
+        src/navmesh/polygons.cpp
+        src/navmesh/detail.cpp
+        src/navmesh/tile_builder.cpp
+        src/navmesh/nav_data.cpp
+        src/navmesh/query.cpp
+        src/navmesh/serialize.cpp
+    )
+    target_sources(brogameagent PRIVATE ${_bga_navmesh_sources})
+    # The same bake and the same paths on every platform: no fused
+    # multiply-adds, which GCC and Clang form on their own where the CPU has
+    # them (arm64). MSVC's default /fp:precise does not.
+    if(NOT MSVC)
+        set_property(SOURCE ${_bga_navmesh_sources} APPEND PROPERTY
+            COMPILE_OPTIONS -ffp-contract=off)
+    endif()
     target_compile_definitions(brogameagent PUBLIC BROGAMEAGENT_HAS_NAVMESH=1)
 endif()
 
