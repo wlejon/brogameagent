@@ -20,6 +20,7 @@
 
 #include "api.h"
 #include "host_ai_internal.h"
+#include "embed/embed_unread_options.h"
 
 #include <brogameagent/capability.h>
 
@@ -134,6 +135,7 @@ Value jsRegisterCapability(Value, std::span<const Value> a) {
     if (a.size() < 2 || !ev::isString(a[0]) || !ev::isObject(a[1]))
         return ev::throwTypeError("registerCapability(name, spec)");
     ev::Persistent spec(a[1]);
+    ev::noteOptionsTaken(spec.get());  // its methods are called on it, and may read what else it has
     const std::string name = ev::toUtf8(a[0]);
     if (name.empty()) return ev::throwTypeError("registerCapability: name must not be empty");
 
