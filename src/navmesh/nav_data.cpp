@@ -270,6 +270,51 @@ bool closestPoint(const NavTile& tile, const NavPoly& poly, const Vec3& p, Vec3&
     return inside;
 }
 
+namespace {
+
+/// The point of triangle abc nearest to p.
+Vec3 nearestOnTriangle(const Vec3& p, const Vec3& a, const Vec3& b, const Vec3& c) {
+    const Vec3 ab = b - a, ac = c - a, ap = p - a;
+    const float d1 = bromath::vdot(ab, ap), d2 = bromath::vdot(ac, ap);
+    if (d1 <= 0 && d2 <= 0) return a;
+    const Vec3 bp = p - b;
+    const float d3 = bromath::vdot(ab, bp), d4 = bromath::vdot(ac, bp);
+    if (d3 >= 0 && d4 <= d3) return b;
+    const float vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) return a + ab * (d1 / (d1 - d3));
+    const Vec3 cp = p - c;
+    const float d5 = bromath::vdot(ab, cp), d6 = bromath::vdot(ac, cp);
+    if (d6 >= 0 && d5 <= d6) return c;
+    const float vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) return a + ac * (d2 / (d2 - d6));
+    const float va = d3 * d6 - d5 * d4;
+    if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0)
+        return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+    const float sum = va + vb + vc;
+    if (!(sum > 0)) return a;
+    return a + ab * (vb / sum) + ac * (vc / sum);
+}
+
+/// The point of the polygon's surface nearest to p, which is not over it.
+Vec3 nearestOnSurface(const NavTile& tile, const NavPoly& poly, const Vec3& p, const Vec3& across) {
+    Vec3 best = across;
+    float bestDistance = distance3(p, across);
+    for (uint32_t t = 0; t < poly.detailTriCount; ++t) {
+        const DetailTri& tri = tile.detailTris[poly.detailTriFirst + t];
+        const Vec3 q = nearestOnTriangle(p, detailVertex(tile, poly, tri.v[0]),
+                                         detailVertex(tile, poly, tri.v[1]),
+                                         detailVertex(tile, poly, tri.v[2]));
+        const float d = distance3(p, q);
+        if (d < bestDistance) {
+            bestDistance = d;
+            best = q;
+        }
+    }
+    return best;
+}
+
+} // namespace
+
 PolyRef nearestPoly(const NavData& data, const Vec3& p, const Vec3& extents, Vec3& out) {
     PolyRef best;
     const Vec3 lo{p.x - extents.x, p.y - extents.y, p.z - extents.z};
@@ -301,8 +346,9 @@ PolyRef nearestPoly(const NavData& data, const Vec3& p, const Vec3& extents, Vec
                 ++n;
                 if (node.poly < 0) continue;
                 Vec3 q;
-                const bool over =
-                    closestPoint(tile, tile.polys[static_cast<size_t>(node.poly)], p, q);
+                const NavPoly& poly = tile.polys[static_cast<size_t>(node.poly)];
+                const bool over = closestPoint(tile, poly, p, q);
+                if (!over) q = nearestOnSurface(tile, poly, p, q);
                 const float rise = std::fabs(q.y - p.y);
                 float cost;
                 if (over) {
